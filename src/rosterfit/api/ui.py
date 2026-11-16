@@ -21,6 +21,7 @@ from rosterfit.engine.context import Context, get_context, rank_search
 from rosterfit.engine.fit import best_lineups, compare_candidates, evaluate_move
 from rosterfit.engine.optimizer import realistic
 from rosterfit.features.league import college_zone_averages, nba_zone_averages
+from rosterfit.features.lineups import rare_construction
 from rosterfit.features.players import PROFILE_COLS
 from rosterfit.labels import COLLEGE_LABELS, NAME_SUFFIXES, PROFILE_LABELS, SHOOTER_HELP, STAT_LABELS
 from rosterfit.viz import shots
@@ -121,7 +122,8 @@ def lineup_detail(c: Context, ids: list[str], highlight: str | None = None) -> d
     drivers = c.lineup_model.explain(prof)
     drivers["label"] = drivers["feature"].map(STAT_LABELS).fillna(drivers["feature"])
     return {"players": [person(c, p, jerseys) for p in ids], "metrics": lineup_metrics(c, ids),
-            "realistic": bool(realistic(prof)), "highlight": highlight,
+            "realistic": bool(realistic(prof)), "rare": rare_construction(prof["pos_num"], prof["fg3a_rate"]),
+            "highlight": highlight,
             "spacing": {k: layout[k] for k in ("players", "perimeter_threats", "paint_bodies", "congested")},
             "drivers": drivers[["feature", "label", "value", "net_impact"]],
             "shot_diet": shots.lineup_shot_diet(prof)}
@@ -131,7 +133,9 @@ def _lineup_rows(c: Context, df: pd.DataFrame) -> list[dict]:
     jerseys = _jerseys(c)
     out = []
     for rank, r in df.iterrows():
+        prof = five_frame(c, list(r["player_ids"]))
         out.append({"rank": int(rank), "ids": list(r["player_ids"]),
+                    "rare": rare_construction(prof["pos_num"], prof["fg3a_rate"]),
                     "players": [person(c, p, jerseys) for p in r["player_ids"]],
                     "net": r["net_rtg"], "off": r["off_rtg_rel"], "def": -r["def_rtg_rel"],
                     "shooters": r["n_shooters"], "spacing": r["spacing_index"], "usage_total": r["usage_total"]})

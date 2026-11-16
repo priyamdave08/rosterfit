@@ -22,7 +22,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
-from sklearn.base import clone
+from scipy.optimize import lsq_linear
+from sklearn.base import BaseEstimator, RegressorMixin, clone
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import LinearRegression, RidgeCV
 from sklearn.metrics import mean_absolute_error, r2_score
@@ -39,20 +40,79 @@ from rosterfit.models.registry import save, tracked_run
 log = logging.getLogger("rosterfit.lineup")
 
 TARGETS = ("off_rtg_rel", "def_rtg_rel")
+# The real-lineup non-shooter correction is zero at one non-shooter (the most common
+# construction) and stops growing at four (too few real lineups beyond that).
+CORRECTION_PIVOT = 1.0
+CORRECTION_CAP = 4.0
+
+# Signs the data cannot be trusted to learn on its own. Playing time is earned, so the
+# non-shooters who log minutes in team-season data are the ones good enough to justify
+# the spacing cost, and an unconstrained fit learns that more non-shooters (and fewer
+# shooters) *help* an offense. Validated on real five-man lineups, that made the model
+# over-rate lineups with two or three non-shooters by 2 to 4 points of net rating.
+# +1: the target may only rise with the feature; -1: it may only fall.
+SIGN_CONSTRAINTS: dict[str, dict[str, int]] = {
+    "off_rtg_rel": {"n_shooters": 1, "spacing_index": 1, "shooter_talent": 1, "avg_fg3a_rate": 1,
+                    "paint_clog": -1, "n_non_shooters": -1},
+    "def_rtg_rel": {},
+}
 
 
-def gradient_booster():
-    """XGBoost when its native lib loads (Linux / brew libomp), else sklearn's HGB."""
+def signs_for(target: str, features: list[str]) -> tuple[int, ...]:
+    rules = SIGN_CONSTRAINTS.get(target, {})
+    return tuple(int(rules.get(f, 0)) for f in features)
+
+
+class SignConstrainedRidge(RegressorMixin, BaseEstimator):
+    """Ridge regression whose coefficients obey per-feature sign constraints.
+
+    The penalty is chosen exactly as RidgeCV would choose it unconstrained; the fit is
+    then the same penalised least squares solved with bounds on the constrained
+    coefficients (``scipy.optimize.lsq_linear`` on the ridge-augmented system).
+    """
+
+    def __init__(self, signs: tuple[int, ...] = (), alphas: tuple[float, ...] = tuple(np.logspace(-1, 3, 30))):
+        self.signs = signs
+        self.alphas = alphas
+
+    def fit(self, X, y):
+        X = np.asarray(X, dtype=float)
+        y = np.asarray(y, dtype=float)
+        self.alpha_ = float(RidgeCV(alphas=np.asarray(self.alphas)).fit(X, y).alpha_)
+        xm, ym = X.mean(axis=0), y.mean()
+        n_feat = X.shape[1]
+        A = np.vstack([X - xm, np.sqrt(self.alpha_) * np.eye(n_feat)])
+        b = np.concatenate([y - ym, np.zeros(n_feat)])
+        signs = np.asarray(self.signs or (0,) * n_feat)
+        lb = np.where(signs > 0, 0.0, -np.inf)
+        ub = np.where(signs < 0, 0.0, np.inf)
+        self.coef_ = lsq_linear(A, b, bounds=(lb, ub)).x
+        self.intercept_ = float(ym - xm @ self.coef_)
+        return self
+
+    def predict(self, X):
+        return np.asarray(X, dtype=float) @ self.coef_ + self.intercept_
+
+
+def ridge_model(target: str, features: list[str]):
+    return make_pipeline(StandardScaler(), SignConstrainedRidge(signs=signs_for(target, features)))
+
+
+def gradient_booster(signs: tuple[int, ...] | None = None):
+    """XGBoost when its native lib loads (Linux / brew libomp), else sklearn's HGB, with
+    the same sign rules as monotonic constraints."""
     try:
         from xgboost import XGBRegressor
 
+        extra = {"monotone_constraints": "(" + ",".join(map(str, signs)) + ")"} if signs and any(signs) else {}
         return XGBRegressor(n_estimators=400, max_depth=3, learning_rate=0.03, subsample=0.8,
                             colsample_bytree=0.7, min_child_weight=5, reg_lambda=5.0,
-                            random_state=config.RANDOM_STATE, n_jobs=2)
+                            random_state=config.RANDOM_STATE, n_jobs=2, **extra)
     except Exception:  # noqa: BLE001 - xgboost raises XGBoostError if libomp is missing
+        extra = {"monotonic_cst": list(signs)} if signs and any(signs) else {}
         return HistGradientBoostingRegressor(max_depth=3, learning_rate=0.04, max_iter=400,
                                              min_samples_leaf=12, l2_regularization=2.0,
-                                             random_state=config.RANDOM_STATE)
+                                             random_state=config.RANDOM_STATE, **extra)
 
 
 def replacement_profile(profiles: pd.DataFrame) -> pd.Series:
@@ -93,6 +153,17 @@ class LineupModel:
     metrics: dict[str, float] = field(default_factory=dict)
     blend: dict[str, float] = field(default_factory=dict)  # weight on the GBM per target
     background: pd.DataFrame | None = None
+    # Per extra non-shooter beyond one, in points per 100 on each target, fitted on real
+    # five-man lineups (rosterfit.models.lineup_validation). Empty when lineup data was
+    # unavailable at training time, in which case no correction is applied.
+    lineup_correction: dict[str, float] = field(default_factory=dict)
+
+    def _correction(self, X: pd.DataFrame, target: str) -> np.ndarray:
+        c = getattr(self, "lineup_correction", {}) or {}
+        slope = c.get(target, 0.0)
+        if not slope or "n_non_shooters" not in X:
+            return np.zeros(len(X))
+        return slope * (X["n_non_shooters"].clip(upper=CORRECTION_CAP).to_numpy(dtype=float) - CORRECTION_PIVOT)
 
     def _predict_target(self, t: str, X: pd.DataFrame) -> np.ndarray:
         ridge, gbm = self.models[t]
@@ -101,8 +172,8 @@ class LineupModel:
 
     def predict_frame(self, X: pd.DataFrame) -> pd.DataFrame:
         X = X[self.feature_names]
-        off = self._predict_target("off_rtg_rel", X)
-        dfn = self._predict_target("def_rtg_rel", X)
+        off = self._predict_target("off_rtg_rel", X) + self._correction(X, "off_rtg_rel")
+        dfn = self._predict_target("def_rtg_rel", X) + self._correction(X, "def_rtg_rel")
         return pd.DataFrame({"off_rtg_rel": off, "def_rtg_rel": dfn, "net_rtg": off - dfn}, index=X.index)
 
     def predict_lineup(self, players: pd.DataFrame) -> dict[str, float]:
@@ -120,6 +191,9 @@ class LineupModel:
             scaler, reg = ridge[0], ridge[-1]
             z = (f.to_numpy()[0] - scaler.mean_) / scaler.scale_
             contrib += sign * reg.coef_ * z
+            # The real-lineup correction is about non-shooters, so it is shown on that row.
+            if "n_non_shooters" in self.feature_names:
+                contrib[self.feature_names.index("n_non_shooters")] += sign * self._correction(f, t)[0]
         out = pd.DataFrame({"feature": self.feature_names, "value": f.iloc[0].to_numpy(),
                             "net_impact": contrib})
         return out.reindex(out["net_impact"].abs().sort_values(ascending=False).index).head(top)
@@ -140,13 +214,13 @@ def train(df: pd.DataFrame | None = None) -> LineupModel:
     X, groups = df[feats], df["season"]
     lm = LineupModel(feature_names=feats, background=X.sample(min(100, len(X)), random_state=0))
 
-    ridge_proto = make_pipeline(StandardScaler(), RidgeCV(alphas=np.logspace(-1, 3, 30)))
-    gbm_proto = gradient_booster()
     with tracked_run("lineup_model") as log_run:
         metrics: dict[str, float] = {"n_team_seasons": len(df)}
         net_preds = {}
         for t in TARGETS:
             y = df[t]
+            ridge_proto = ridge_model(t, feats)
+            gbm_proto = gradient_booster(signs_for(t, feats))
             p_ridge = _cv_predictions(ridge_proto, X, y, groups)
             p_gbm = _cv_predictions(gbm_proto, X, y, groups)
             p_base = _cv_predictions(LinearRegression(), X[["avg_bpm"]], y, groups)
@@ -170,6 +244,14 @@ def train(df: pd.DataFrame | None = None) -> LineupModel:
         metrics.update(net_r2=r2_score(net_true, net_pred), net_mae=mean_absolute_error(net_true, net_pred),
                        net_r2_bpm_baseline=r2_score(net_true, net_base),
                        net_mae_bpm_baseline=mean_absolute_error(net_true, net_base))
+        # Real five-man lineups (optional: stats.nba.com is often unreachable from cloud hosts).
+        try:
+            from rosterfit.models.lineup_validation import validate_and_correct
+
+            lm.lineup_correction, lineup_metrics = validate_and_correct(feats, lm.blend, df)
+            metrics.update(lineup_metrics)
+        except Exception as exc:  # noqa: BLE001 - network, missing nba_api, schema changes
+            log.warning("real-lineup validation skipped, no non-shooter correction applied: %s", exc)
         lm.metrics = metrics
         log_run(params={"features": len(feats), "gbm": type(gbm_proto).__name__,
                         "validation": "leave-season-out GroupKFold"}, metrics=metrics)

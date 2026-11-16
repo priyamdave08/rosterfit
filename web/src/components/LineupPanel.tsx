@@ -3,6 +3,7 @@ import type { LineupDetail } from "../lib/types";
 import { DriverBars, ShareBars } from "./Charts";
 import { SpacingMap } from "./SpacingMap";
 import { StatLine } from "./StatLine";
+import { RareNote } from "./States";
 import s from "./LineupPanel.module.css";
 
 /** Stat line, spacing map, rating drivers and shot diet for one five-man unit (Streamlit's lineup_panel). */
@@ -11,6 +12,7 @@ export function LineupPanel({ detail, title }: { detail: LineupDetail; title: st
   const m = detail.metrics;
   return (
     <div className={s.panel}>
+      <RareNote rare={detail.rare} />
       <StatLine
         stats={[
           { label: "Net rating", value: m.net, signed: true, help: "Projected points per 100 possessions vs opponents" },

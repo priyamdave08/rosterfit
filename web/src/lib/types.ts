@@ -40,6 +40,8 @@ export interface LineupRow {
   shooters: number;
   spacing: number;
   usage_total: number;
+  /** Why this is a rarely played construction (e.g. "2 bigs"), or null. */
+  rare: string | null;
 }
 
 export interface LineupList {
@@ -80,6 +82,7 @@ export interface LineupDetail {
   players: Person[];
   metrics: LineupMetrics;
   realistic: boolean;
+  rare: string | null;
   highlight: string | null;
   spacing: { players: SpotPlayer[]; perimeter_threats: number; paint_bodies: number; congested: boolean };
   drivers: Driver[];

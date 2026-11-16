@@ -101,6 +101,15 @@ def lineup_features(players: pd.DataFrame, weights: np.ndarray | None = None) ->
     f["too_big"] = float(f["avg_pos"] > 3.6)
     f["def_anchor_x_perimeter"] = min(f["n_rim_protectors"], 1.5) * f["avg_stl_pct"]
 
+    # Quality carried by each player type. Playing time is earned, so the non-shooters
+    # and bigs who log minutes in the training data are better than typical ones; without
+    # these, a type count (paint_clog, n_bigs) absorbs that quality and the model learns
+    # that the type itself helps. With them, the counts measure the fit cost alone.
+    bpm = col("bpm")
+    f["non_shooter_talent"] = 5 * _wmean(non_shooter * bpm, w)
+    f["big_talent"] = 5 * _wmean(big * bpm, w)
+    f["shooter_talent"] = 5 * _wmean(shooter * bpm, w)
+
     if not FEATURE_NAMES:
         FEATURE_NAMES.extend(f.keys())
     return f
@@ -111,6 +120,26 @@ def realistic_mask(pos: np.ndarray) -> np.ndarray:
     someone who can bring the ball up, someone with size, and a sane average."""
     mean = pos.mean(axis=1)
     return (pos.min(axis=1) <= 2.6) & (pos.max(axis=1) >= 3.9) & (mean >= 2.2) & (mean <= 3.8)
+
+
+def rare_construction(pos: np.ndarray, fg3a_rate: np.ndarray) -> str | None:
+    """Why a five-man lineup is a rarely played construction, or None if it is common.
+
+    Of real lineups with 300+ possessions (2012 to 2026), 92.6% of possessions had
+    exactly one big; no-big and two-big units were 3.7% each, and four or more
+    non-shooters 0.4%. Those few that do get minutes are the ones that worked (coaches
+    keep a clunky unit only when its players justify it), so neither the team-season
+    model nor the real-lineup check has unbiased evidence for them.
+    """
+    bigs = int((np.asarray(pos, dtype=float) >= BIG_POS).sum())
+    non_shooters = int((np.asarray(fg3a_rate, dtype=float) < NON_SHOOTER_3PAR).sum())
+    if bigs == 0:
+        return "no big"
+    if bigs >= 2:
+        return f"{bigs} bigs"
+    if non_shooters >= 4:
+        return f"{non_shooters} non-shooters"
+    return None
 
 
 def lineup_features_batch(P: np.ndarray, cols: list[str]) -> pd.DataFrame:
@@ -172,6 +201,12 @@ def lineup_features_batch(P: np.ndarray, cols: list[str]) -> pd.DataFrame:
     f["too_small"] = (f["avg_pos"] < 2.4).astype(float)
     f["too_big"] = (f["avg_pos"] > 3.6).astype(float)
     f["def_anchor_x_perimeter"] = np.minimum(f["n_rim_protectors"], 1.5) * f["avg_stl_pct"]
+
+    bpm = col("bpm")
+    shooter = (col("fg3a_per_poss") >= SHOOTER_3PA100) & (col("fg3_pct_eb") >= SHOOTER_3P)
+    f["non_shooter_talent"] = 5 * mean((col("fg3a_rate") < NON_SHOOTER_3PAR) * bpm)
+    f["big_talent"] = 5 * mean((col("pos_num") >= BIG_POS) * bpm)
+    f["shooter_talent"] = 5 * mean(shooter * bpm)
     return pd.DataFrame(f)[FEATURE_NAMES]
 
 

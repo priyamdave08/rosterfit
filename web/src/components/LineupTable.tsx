@@ -34,10 +34,11 @@ export function LineupTable({ rows, caption, selected, onSelect, shooterHelp, co
               </span>
             )}
             <span className={s.names}>{names}</span>
+            {r.rare && <span className={s.rare}>Rarely played: {r.rare}</span>}
           </>
         );
         return onSelect ? (
-          <button type="button" className={s.pick} onClick={() => onSelect(r)} aria-pressed={selected === r.rank} aria-label={`Inspect lineup ${r.rank}: ${names}`}>
+          <button type="button" className={s.pick} onClick={() => onSelect(r)} aria-pressed={selected === r.rank} aria-label={`Inspect lineup ${r.rank}: ${names}${r.rare ? ` (rarely played: ${r.rare})` : ""}`}>
             {content}
           </button>
         ) : (

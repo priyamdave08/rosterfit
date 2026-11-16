@@ -52,6 +52,7 @@ export function ModelCardPage() {
             { label: "Defense R²", value: lm.def_rtg_rel_r2_blend, decimals: 2, delta: `${(lm.def_rtg_rel_r2_blend - lm.def_rtg_rel_r2_bpm_baseline >= 0 ? "+" : "")}${(lm.def_rtg_rel_r2_blend - lm.def_rtg_rel_r2_bpm_baseline).toFixed(2)} vs BPM-only` },
           ]}
         />
+        {typeof lm.lineup_n === "number" && <RealLineupCheck lm={lm} />}
       </LeadSection>
       <Section title="Prospect outcome model">
         <div className={s.prose}>
@@ -114,5 +115,53 @@ export function ModelCardPage() {
         </pre>
       </details>
     </>
+  );
+}
+
+/** How the team-season model holds up on real five-man lineups, and what was corrected. */
+function RealLineupCheck({ lm }: { lm: Record<string, unknown> }) {
+  const signed = (x: unknown) => `${n(x) >= 0 ? "+" : ""}${n(x).toFixed(1)}`;
+  const rows = [0, 1, 2, 3].map((k) => ({
+    k,
+    before: lm[`lineup_bias_${k}_non_shooters_uncorrected`],
+    after: lm[`lineup_bias_${k}_non_shooters_corrected`],
+  }));
+  return (
+    <div className={s.subsection}>
+      <h3>Checked on real lineups</h3>
+      <div className={s.prose}>
+        <p>
+          The model never sees a real lineup, so it is checked on {n(lm.lineup_n).toLocaleString()} real five-man units with 300 or more possessions since 2012 (
+          {Math.round(n(lm.lineup_possessions) / 1000).toLocaleString()}k possessions, from stats.nba.com). Each season&apos;s lineups are predicted by a model that never saw that season.
+        </p>
+        <p>
+          <strong>Selection bias.</strong> Playing time is earned, so the non-shooters who log minutes in team-season data are the ones good enough to justify the spacing cost. Left
+          alone, the model learned that non-shooters help and over-rated lineups with two or three of them by 2 to 4 points. Spacing features are now constrained to the
+          direction basketball says, and a cost of {signed(lm.lineup_correction_net_per_non_shooter)} net per extra non-shooter, measured on real lineups, is applied. It
+          is conservative: the non-shooter lineups that get minutes are the ones that worked.
+        </p>
+        <p>
+          The same selection is why lineups with no big or two bigs (each about 4% of real possessions) are marked <strong>rarely played</strong> rather than corrected.
+          The few that play are the ones that worked, so real results can&apos;t say how an untried one would do.
+        </p>
+      </div>
+      <StatLine
+        stats={[
+          { label: "Correlation, model", value: n(lm.lineup_corr_model), decimals: 2, help: "Possession-weighted, predicted vs actual net rating on real lineups" },
+          { label: "Correlation, talent only", value: n(lm.lineup_corr_talent), decimals: 2, help: "Average player BPM alone, the same way" },
+          { label: "Before the fix", value: n(lm.lineup_corr_model_uncorrected), decimals: 2, help: "The model without sign constraints or the non-shooter cost" },
+        ]}
+      />
+      <DataTable
+        caption="Average error on real lineups by number of non-shooters"
+        rowKey={(r) => String(r.k)}
+        rows={rows}
+        columns={[
+          { key: "k", header: "Non-shooters", align: "left", render: (r) => r.k },
+          { key: "b", header: "Error before", render: (r) => signed(r.before), help: "Actual minus predicted net rating, possession-weighted. Negative = over-rated." },
+          { key: "a", header: "Error after", render: (r) => signed(r.after) },
+        ]}
+      />
+    </div>
   );
 }

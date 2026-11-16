@@ -28,6 +28,17 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className={s.empty}>{children}</div>;
 }
 
+/** Shown for lineups built in a way coaches rarely use, where the rating has the least real evidence. */
+export function RareNote({ rare }: { rare: string | null | undefined }) {
+  if (!rare) return null;
+  return (
+    <p className={`${s.note} ${s.warn}`}>
+      Rarely played build ({rare}). Few real lineups like this get minutes, and the ones that do are mostly the
+      ones that worked, so treat this rating as less certain.
+    </p>
+  );
+}
+
 export function Note({ tone = "info", children }: { tone?: "info" | "warn"; children: ReactNode }) {
   return (
     <p className={`${s.note} ${tone === "warn" ? s.warn : ""}`} role={tone === "warn" ? "alert" : undefined}>

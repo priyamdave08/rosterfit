@@ -21,11 +21,22 @@ address now points to the live app.
 
 | Target | RosterFit R² | Talent-only baseline (avg BPM) R² |
 |---|---|---|
-| Net rating | **0.628** (MAE 2.44) | 0.603 (MAE 2.50) |
-| Offensive rating | **0.590** | 0.524 |
-| Defensive rating | **0.390** | 0.271 |
+| Net rating | **0.623** (MAE 2.45) | 0.603 (MAE 2.50) |
+| Offensive rating | **0.589** | 0.524 |
+| Defensive rating | **0.391** | 0.271 |
 
 The fit features (spacing, creation, rim protection, usage balance, paint congestion) matter most on defense, where box-score talent alone explains the least.
+
+**Checked on real lineups, and a selection-bias fix.** The model trains on team-seasons, so it is also tested on 940 real five-man lineups with 300 or more possessions (2012 to 2026, 581k possessions, from stats.nba.com), each season predicted by a model that never saw it. That test exposed a selection bias, raised in feedback from an NBA front-office data scientist: playing time is earned, so the non-shooters (and unusual lineups) that log minutes are the ones good enough to justify the fit cost. Left alone, the model learned that non-shooters *help*.
+
+| Non-shooters in the lineup | Error before (actual minus predicted) | Error after |
+|---|---|---|
+| 0 | +1.2 | -0.6 |
+| 1 | -0.4 | -0.4 |
+| 2 | -2.2 | -0.5 |
+| 3 | -3.9 | -0.5 |
+
+The fix: spacing features are constrained to the direction basketball says (more shooters and spacing cannot hurt an offense; more non-shooters and paint congestion cannot help it), and a cost of 1.7 net per extra non-shooter, measured on the real lineups, is applied. Possession-weighted correlation with real lineup results went from 0.467 to 0.489, level with talent alone (0.487); on team-seasons it costs 0.005 of R². Lineups with no big or two bigs (each about 4% of real possessions) are flagged as *rarely played* instead of corrected: the few that get minutes are the ones that worked, so real results cannot say how an untried one would do. Details: [`models/lineup_validation.py`](src/rosterfit/models/lineup_validation.py).
 
 **Prospect model.** Trained on 623 drafted college players (2010 to 2022 drafts), validated leave-one-draft-class-out. College stats only; draft position is never an input.
 
