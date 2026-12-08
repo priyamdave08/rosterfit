@@ -133,67 +133,104 @@ def run(min_poss: int = 300, seasons: list[int] | None = None) -> tuple[pd.DataF
     return pred, overall(pred)
 
 
-def _slope(x: np.ndarray, r: np.ndarray, w: np.ndarray) -> float:
-    """Possession-weighted least-squares slope of residual r on x."""
-    xm, rm = np.average(x, weights=w), np.average(r, weights=w)
-    return float(np.average((x - xm) * (r - rm), weights=w) / np.average((x - xm) ** 2, weights=w))
+def _terms(pred: pd.DataFrame) -> np.ndarray:
+    from rosterfit.models.lineup_model import construction_terms
+
+    return construction_terms(pred["non_shooters"], pred["bigs"])
 
 
-def fit_correction(pred: pd.DataFrame) -> dict[str, float]:
-    """Per-non-shooter correction on each target, from out-of-season predictions.
+def fit_correction(pred: pd.DataFrame) -> dict[str, dict[str, float]]:
+    """Construction effects on each target, from out-of-season predictions.
 
-    Only the non-shooter cost is learned from real lineups. Other construction effects
-    (no big, two bigs) also show residuals, but those come from selection: coaches only
-    keep playing an unusual lineup that works, so the ones with enough possessions to
-    measure did unusually well, and learning from them would reward every hypothetical
-    lineup of that shape. The non-shooter estimate has the same bias in the safe
-    direction (it understates the cost), so it is applied as a conservative correction.
+    A possession-weighted regression of the model's error on the construction terms
+    (extra non-shooters, two or more bigs, no big), with a fixed effect per season to
+    absorb level differences. It should be fitted on every lineup that got real minutes,
+    not only long-running ones: coaches keep an unusual lineup only when it works, so
+    among lineups with 300+ possessions two-big units *beat* the model, while across
+    every two-big lineup that was tried, including the ones that were dropped, they
+    fall short of it.
     """
-    from rosterfit.models.lineup_model import CORRECTION_CAP
+    from rosterfit.models.lineup_model import CONSTRUCTION_TERMS
 
-    x = pred["non_shooters"].clip(upper=CORRECTION_CAP).to_numpy(dtype=float)
-    w = pred["poss"].to_numpy(dtype=float)
-    return {"off_rtg_rel": _slope(x, (pred["off_rel"] - pred["pred_off"]).to_numpy(), w),
-            "def_rtg_rel": _slope(x, (pred["def_rel"] - pred["pred_def"]).to_numpy(), w)}
+    T = _terms(pred)
+    seasons = pd.get_dummies(pred["season"].astype(int), drop_first=True).to_numpy(dtype=float)
+    X = np.column_stack([np.ones(len(pred)), T, seasons])
+    w = np.sqrt(pred["poss"].to_numpy(dtype=float))
+    out = {}
+    for target, actual, predicted in (("off_rtg_rel", "off_rel", "pred_off"), ("def_rtg_rel", "def_rel", "pred_def")):
+        r = (pred[actual] - pred[predicted]).to_numpy(dtype=float)
+        b = np.linalg.lstsq(X * w[:, None], r * w, rcond=None)[0]
+        # A construction no real lineup in this sample had cannot be estimated.
+        present = T.any(axis=0)
+        out[target] = {k: float(b[1 + i]) if present[i] else 0.0 for i, k in enumerate(CONSTRUCTION_TERMS)}
+    return out
 
 
-def apply_correction(pred: pd.DataFrame, correction: dict[str, float]) -> pd.DataFrame:
-    from rosterfit.models.lineup_model import CORRECTION_CAP, CORRECTION_PIVOT
+def apply_correction(pred: pd.DataFrame, correction: dict[str, dict[str, float]]) -> pd.DataFrame:
+    from rosterfit.models.lineup_model import CONSTRUCTION_TERMS
 
     out = pred.copy()
-    x = out["non_shooters"].clip(upper=CORRECTION_CAP) - CORRECTION_PIVOT
-    out["pred_off"] = out["pred_off"] + correction.get("off_rtg_rel", 0.0) * x
-    out["pred_def"] = out["pred_def"] + correction.get("def_rtg_rel", 0.0) * x
+    T = _terms(out)
+    for target, col in (("off_rtg_rel", "pred_off"), ("def_rtg_rel", "pred_def")):
+        c = correction.get(target, {})
+        out[col] = out[col] + T @ np.array([c.get(k, 0.0) for k in CONSTRUCTION_TERMS])
     out["pred_net"] = out["pred_off"] - out["pred_def"]
     return out
 
 
+def _net(correction: dict[str, dict[str, float]], term: str) -> float:
+    return correction["off_rtg_rel"][term] - correction["def_rtg_rel"][term]
+
+
+def conservative(effects: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
+    """Keep only the construction effects that lower a lineup's net rating.
+
+    Coaches choose which lineups to play and when (a small-ball unit against a bench,
+    two bigs against a big opponent), so the results of any construction that gets
+    minutes flatter it. A measured shortfall is therefore a floor on the true cost and
+    safe to apply, but a measured surplus (no-big units beat the model by about two
+    points) may be that selection, and applying it would push untried units to the top.
+    """
+    keep = {k for k in effects["off_rtg_rel"] if _net(effects, k) < 0}
+    return {t: {k: (v if k in keep else 0.0) for k, v in c.items()} for t, c in effects.items()}
+
+
 def validate_and_correct(features: list[str], blend: dict[str, float], train_df: pd.DataFrame,
-                         min_poss: int = 300) -> tuple[dict[str, float], dict[str, float]]:
-    """Fit the non-shooter correction on all real lineups, and score it honestly: every
-    season's lineups are corrected with slopes fitted on the other seasons only."""
+                         min_poss: int = 300, fit_min_poss: int = 25,
+                         ) -> tuple[dict[str, dict[str, float]], dict[str, float]]:
+    """Fit the construction correction on every real lineup with ``fit_min_poss`` or more
+    possessions, and score it honestly: every season's lineups are corrected with effects
+    fitted on the other seasons only. Accuracy is reported on lineups with ``min_poss``
+    or more possessions, whose results are reliable enough to read one by one."""
     from rosterfit.ingest.nba_lineups import lineups as fetch_lineups
 
     seasons = list(range(config.FIRST_SEASON + 1, config.LAST_FULL_SEASON + 1))
-    raw = fetch_lineups(seasons, min_poss=min_poss)
+    raw = fetch_lineups(seasons, min_poss=fit_min_poss)
     if raw.empty:
         raise RuntimeError("no real lineup data available")
     pred = leave_season_out_predictions(train_df, lineup_frame(raw), features, blend)
-    correction = fit_correction(pred)
+    effects = fit_correction(pred)
+    correction = conservative(effects)
 
     held = []
     for idx in pred.groupby("season").groups.values():
-        held.append(apply_correction(pred.loc[idx], fit_correction(pred.drop(index=idx))))
-    corrected = pd.concat(held)
+        held.append(apply_correction(pred.loc[idx], conservative(fit_correction(pred.drop(index=idx)))))
+    corrected = pd.concat(held).loc[pred.index]
 
-    metrics = {"lineup_n": float(len(pred)), "lineup_possessions": float(pred["poss"].sum()),
-               "lineup_corr_talent": overall(pred)["corr_baseline"],
-               "lineup_corr_model_uncorrected": overall(pred)["corr_model"],
-               "lineup_corr_model": overall(corrected)["corr_model"],
-               "lineup_correction_net_per_non_shooter": correction["off_rtg_rel"] - correction["def_rtg_rel"]}
+    long = pred["poss"] >= min_poss
+    metrics = {"lineup_n": float(long.sum()), "lineup_possessions": float(pred.loc[long, "poss"].sum()),
+               "lineup_n_fit": float(len(pred)), "lineup_possessions_fit": float(pred["poss"].sum()),
+               "lineup_corr_talent": overall(pred[long])["corr_baseline"],
+               "lineup_corr_model_uncorrected": overall(pred[long])["corr_model"],
+               "lineup_corr_model": overall(corrected[long])["corr_model"],
+               "lineup_correction_net_per_non_shooter": _net(correction, "non_shooters"),
+               "lineup_correction_net_two_big": _net(correction, "two_big"),
+               "lineup_correction_net_no_big": _net(correction, "no_big"),
+               "lineup_effect_net_no_big": _net(effects, "no_big")}
     for label, frame in (("uncorrected", pred), ("corrected", corrected)):
-        s = summarise(frame, "non_shooters")
-        for r in s.itertuples():
+        for r in summarise(frame, "non_shooters").itertuples():
             if r.non_shooters <= 3:
                 metrics[f"lineup_bias_{int(r.non_shooters)}_non_shooters_{label}"] = float(r.model_bias)
+        for r in summarise(frame.assign(big_group=frame["bigs"].clip(upper=2)), "big_group").itertuples():
+            metrics[f"lineup_bias_{int(r.big_group)}_bigs_{label}"] = float(r.model_bias)
     return correction, metrics

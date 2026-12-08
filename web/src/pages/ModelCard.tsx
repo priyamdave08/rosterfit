@@ -121,11 +121,10 @@ export function ModelCardPage() {
 /** How the team-season model holds up on real five-man lineups, and what was corrected. */
 function RealLineupCheck({ lm }: { lm: Record<string, unknown> }) {
   const signed = (x: unknown) => `${n(x) >= 0 ? "+" : ""}${n(x).toFixed(1)}`;
-  const rows = [0, 1, 2, 3].map((k) => ({
-    k,
-    before: lm[`lineup_bias_${k}_non_shooters_uncorrected`],
-    after: lm[`lineup_bias_${k}_non_shooters_corrected`],
-  }));
+  const rows = [
+    ...[0, 1, 2, 3].map((k) => ({ k: `${k} non-shooter${k === 1 ? "" : "s"}`, key: `${k}_non_shooters` })),
+    ...[0, 1, 2].map((k) => ({ k: k === 2 ? "2+ bigs" : `${k} big${k === 1 ? "" : "s"}`, key: `${k}_bigs` })),
+  ].map((r) => ({ k: r.k, before: lm[`lineup_bias_${r.key}_uncorrected`], after: lm[`lineup_bias_${r.key}_corrected`] }));
   return (
     <div className={s.subsection}>
       <h3>Checked on real lineups</h3>
@@ -136,28 +135,30 @@ function RealLineupCheck({ lm }: { lm: Record<string, unknown> }) {
         </p>
         <p>
           <strong>Selection bias.</strong> Playing time is earned, so the non-shooters who log minutes in team-season data are the ones good enough to justify the spacing cost. Left
-          alone, the model learned that non-shooters help and over-rated lineups with two or three of them by 2 to 4 points. Spacing features are now constrained to the
-          direction basketball says, and a cost of {signed(lm.lineup_correction_net_per_non_shooter)} net per extra non-shooter, measured on real lineups, is applied. It
-          is conservative: the non-shooter lineups that get minutes are the ones that worked.
+          alone, the model learned that non-shooters help and over-rated lineups with two or three of them. Spacing features are now constrained to the direction
+          basketball says, and a cost of {signed(lm.lineup_correction_net_per_non_shooter)} net per extra non-shooter is applied.
         </p>
         <p>
-          The same selection is why lineups with no big or two bigs (each about 4% of real possessions) are marked <strong>rarely played</strong> rather than corrected.
-          The few that play are the ones that worked, so real results can&apos;t say how an untried one would do.
+          <strong>Two bigs.</strong> Two-big units with 300+ possessions beat the model, but only because coaches keep the ones that work. Counting every lineup with 25 or
+          more possessions ({Math.round(n(lm.lineup_n_fit) / 1000).toLocaleString()}k lineups), including the ones that were tried and dropped, they fall{" "}
+          {Math.abs(n(lm.lineup_correction_net_two_big)).toFixed(1)} short of it, so that cost is applied. Both costs are measured on that same set of lineups. Only
+          effects that lower a rating are applied: no-big units beat the model by {signed(lm.lineup_effect_net_no_big)}, but coaches choose when to go small, so that
+          edge is not credited.
         </p>
       </div>
       <StatLine
         stats={[
           { label: "Correlation, model", value: n(lm.lineup_corr_model), decimals: 2, help: "Possession-weighted, predicted vs actual net rating on real lineups" },
           { label: "Correlation, talent only", value: n(lm.lineup_corr_talent), decimals: 2, help: "Average player BPM alone, the same way" },
-          { label: "Before the fix", value: n(lm.lineup_corr_model_uncorrected), decimals: 2, help: "The model without sign constraints or the non-shooter cost" },
+          { label: "Before the fix", value: n(lm.lineup_corr_model_uncorrected), decimals: 2, help: "The model without sign constraints or the construction costs" },
         ]}
       />
       <DataTable
-        caption="Average error on real lineups by number of non-shooters"
-        rowKey={(r) => String(r.k)}
+        caption="Average error on real lineups with 25+ possessions, by construction"
+        rowKey={(r) => r.k}
         rows={rows}
         columns={[
-          { key: "k", header: "Non-shooters", align: "left", render: (r) => r.k },
+          { key: "k", header: "Lineup", align: "left", render: (r) => r.k },
           { key: "b", header: "Error before", render: (r) => signed(r.before), help: "Actual minus predicted net rating, possession-weighted. Negative = over-rated." },
           { key: "a", header: "Error after", render: (r) => signed(r.after) },
         ]}

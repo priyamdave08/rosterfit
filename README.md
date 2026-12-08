@@ -27,16 +27,21 @@ address now points to the live app.
 
 The fit features (spacing, creation, rim protection, usage balance, paint congestion) matter most on defense, where box-score talent alone explains the least.
 
-**Checked on real lineups, and a selection-bias fix.** The model trains on team-seasons, so it is also tested on 940 real five-man lineups with 300 or more possessions (2012 to 2026, 581k possessions, from stats.nba.com), each season predicted by a model that never saw it. That test exposed a selection bias, raised in feedback from an NBA front-office data scientist: playing time is earned, so the non-shooters (and unusual lineups) that log minutes are the ones good enough to justify the fit cost. Left alone, the model learned that non-shooters *help*.
+**Checked on real lineups, and a selection-bias fix.** The model trains on team-seasons, so it is also tested on real five-man lineups from stats.nba.com (2012 to 2026), each season predicted by a model that never saw it. That test exposed a selection bias, raised in feedback from an NBA front-office data scientist: playing time is earned, so the non-shooters and unusual lineups that log minutes are the ones good enough to justify the fit cost. Left alone, the model learned that non-shooters *help*, and lineups with two bigs looked better than they are: among lineups with 300+ possessions they beat the model, because coaches keep only the ones that work.
 
-| Non-shooters in the lineup | Error before (actual minus predicted) | Error after |
+The fix has two parts. Spacing features are constrained to the direction basketball says (more shooters and spacing cannot hurt an offense; more non-shooters and paint congestion cannot help it). Then the cost of each construction is measured on every real lineup with 25 or more possessions (27,531 lineups, 2.2M possessions), so the lineups coaches tried and dropped count too: 1.8 net per extra non-shooter and 1.0 for two or more bigs. Only effects that lower a rating are applied. No-big units beat the model by about 2 points even on that wider set, but coaches choose when to go small, so that edge is not credited.
+
+| Lineup (25+ possessions) | Error before (actual minus predicted) | Error after |
 |---|---|---|
-| 0 | +1.2 | -0.6 |
-| 1 | -0.4 | -0.4 |
-| 2 | -2.2 | -0.5 |
-| 3 | -3.9 | -0.5 |
+| 0 non-shooters | +0.4 | +0.5 |
+| 1 non-shooter | -0.3 | -0.2 |
+| 2 non-shooters | -1.7 | +0.2 |
+| 3 non-shooters | -2.6 | +1.1 |
+| No big (not corrected) | +1.6 | +1.9 |
+| 1 big | -0.7 | -0.2 |
+| 2+ bigs | -1.8 | -0.1 |
 
-The fix: spacing features are constrained to the direction basketball says (more shooters and spacing cannot hurt an offense; more non-shooters and paint congestion cannot help it), and a cost of 1.7 net per extra non-shooter, measured on the real lineups, is applied. Possession-weighted correlation with real lineup results went from 0.467 to 0.489, level with talent alone (0.487); on team-seasons it costs 0.005 of R². Lineups with no big or two bigs (each about 4% of real possessions) are flagged as *rarely played* instead of corrected: the few that get minutes are the ones that worked, so real results cannot say how an untried one would do. Details: [`models/lineup_validation.py`](src/rosterfit/models/lineup_validation.py).
+On the 940 lineups with 300+ possessions (581k possessions), whose results are reliable one by one, the possession-weighted correlation with real net rating is 0.483 (0.467 before the fix; talent alone 0.487), so the fix moves lineup rankings, not overall accuracy. Two-big units used to be the best lineup for 6 teams and 72 of the 300 top-10 spots; now it is 1 team and 31 spots. The one is the Spurs, where Victor Wembanyama takes enough threes not to count as a non-shooter, so Wembanyama with Luke Kornet still has only one. Details: [`models/lineup_validation.py`](src/rosterfit/models/lineup_validation.py).
 
 **Prospect model.** Trained on 623 drafted college players (2010 to 2022 drafts), validated leave-one-draft-class-out. College stats only; draft position is never an input.
 

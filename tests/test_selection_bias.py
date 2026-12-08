@@ -1,11 +1,10 @@
 """Guards for the selection-bias fixes in the lineup model (see lineup_model.SIGN_CONSTRAINTS
-and lineup_validation): sign constraints hold, the real-lineup correction is centred and
-capped, and rarely played constructions are flagged."""
+and lineup_validation): sign constraints hold, and the real-lineup construction correction
+is centred, capped and recovers planted effects."""
 import numpy as np
 import pandas as pd
 import pytest
 
-from rosterfit.features.lineups import BIG_POS, NON_SHOOTER_3PAR, rare_construction
 from rosterfit.models.lineup_model import (
     CORRECTION_CAP,
     CORRECTION_PIVOT,
@@ -13,7 +12,7 @@ from rosterfit.models.lineup_model import (
     SignConstrainedRidge,
     signs_for,
 )
-from rosterfit.models.lineup_validation import apply_correction, fit_correction
+from rosterfit.models.lineup_validation import apply_correction, conservative, fit_correction
 
 
 def test_sign_constraints_hold_when_the_data_point_the_other_way():
@@ -47,43 +46,52 @@ def test_offense_signs_cover_the_spacing_features():
 
 
 def test_correction_is_zero_at_the_pivot_and_capped():
-    lm = LineupModel(lineup_correction={"off_rtg_rel": -1.0, "def_rtg_rel": 0.5})
-    X = pd.DataFrame({"n_non_shooters": [CORRECTION_PIVOT, 2.0, CORRECTION_CAP, CORRECTION_CAP + 1]})
+    lm = LineupModel(lineup_correction={"off_rtg_rel": {"non_shooters": -1.0, "two_big": -0.8, "no_big": 0.6},
+                                        "def_rtg_rel": {"non_shooters": 0.5}})
+    X = pd.DataFrame({"n_non_shooters": [CORRECTION_PIVOT, 2.0, CORRECTION_CAP, CORRECTION_CAP + 1, 1.0, 1.0, 0.0],
+                      "n_bigs": [1.0, 1.0, 1.0, 1.0, 2.0, 0.0, 1.0]})
     off = lm._correction(X, "off_rtg_rel")
-    assert off[0] == 0.0
+    assert off[0] == 0.0 and off[6] == 0.0  # one big, at most one non-shooter: the reference lineup
     assert off[1] == pytest.approx(-1.0)
     assert off[2] == off[3]  # no extra penalty beyond the cap
+    assert off[4] == pytest.approx(-0.8) and off[5] == pytest.approx(0.6)
 
 
-def test_models_saved_before_the_fix_still_predict_without_a_correction():
+def test_models_saved_before_the_bigs_terms_still_predict():
+    legacy = LineupModel(lineup_correction={"off_rtg_rel": -1.0, "def_rtg_rel": 0.5})
+    X = pd.DataFrame({"n_non_shooters": [3.0], "n_bigs": [2.0]})
+    assert legacy._correction(X, "off_rtg_rel")[0] == pytest.approx(-2.0)  # non-shooters only
     lm = LineupModel()
     del lm.lineup_correction  # an older pickle has no such attribute
-    assert not lm._correction(pd.DataFrame({"n_non_shooters": [3.0]}), "off_rtg_rel").any()
+    assert not lm._correction(X, "off_rtg_rel").any()
 
 
-def test_fit_correction_recovers_a_planted_non_shooter_cost():
+def test_fit_correction_recovers_planted_construction_effects():
     rng = np.random.default_rng(2)
-    n = 600
+    n = 3000
     ns = rng.integers(0, 4, size=n).astype(float)
-    pred = pd.DataFrame({"non_shooters": ns, "poss": rng.integers(300, 900, size=n).astype(float),
-                         "pred_off": 0.0, "pred_def": 0.0})
-    pred["off_rel"] = -1.2 * ns + rng.normal(scale=0.2, size=n)
-    pred["def_rel"] = 0.6 * ns + rng.normal(scale=0.2, size=n)
+    bigs = rng.choice([0, 1, 2], size=n, p=[0.15, 0.75, 0.10]).astype(float)
+    season = rng.integers(2015, 2020, size=n)
+    pred = pd.DataFrame({"non_shooters": ns, "bigs": bigs, "season": season,
+                         "poss": rng.integers(25, 900, size=n).astype(float), "pred_off": 0.0, "pred_def": 0.0})
+    level = (season - 2017) * 0.5  # season-to-season level shifts must not leak into the effects
+    extra = np.maximum(ns, 1) - 1
+    pred["off_rel"] = -1.2 * extra - 0.9 * (bigs >= 2) + 0.7 * (bigs == 0) + level + rng.normal(scale=0.2, size=n)
+    pred["def_rel"] = 0.6 * extra + 0.3 * (bigs >= 2) + level + rng.normal(scale=0.2, size=n)
     c = fit_correction(pred)
-    assert c["off_rtg_rel"] == pytest.approx(-1.2, abs=0.1)
-    assert c["def_rtg_rel"] == pytest.approx(0.6, abs=0.1)
+    assert c["off_rtg_rel"]["non_shooters"] == pytest.approx(-1.2, abs=0.05)
+    assert c["off_rtg_rel"]["two_big"] == pytest.approx(-0.9, abs=0.05)
+    assert c["off_rtg_rel"]["no_big"] == pytest.approx(0.7, abs=0.05)
+    assert c["def_rtg_rel"]["two_big"] == pytest.approx(0.3, abs=0.05)
     fixed = apply_correction(pred.assign(pred_net=0.0), c)
-    # Once corrected, the error no longer trends with the number of non-shooters.
+    # Once corrected, the error no longer depends on how the lineup is built.
     again = fit_correction(fixed)
-    assert abs(again["off_rtg_rel"]) < 0.05 and abs(again["def_rtg_rel"]) < 0.05
+    assert all(abs(v) < 0.02 for t in again.values() for v in t.values())
 
 
-@pytest.mark.parametrize("pos,fg3a_rate,expected", [
-    ([1, 2, 3, 3.5, 5], [0.4, 0.4, 0.4, 0.3, 0.05], None),
-    ([1, 2, 3, 3.5, 4.0], [0.4, 0.4, 0.4, 0.3, 0.05], "no big"),
-    ([1, 2, 3, 4.5, 5], [0.4, 0.4, 0.4, 0.05, 0.05], "2 bigs"),
-    ([1, 2, 3, 3.5, 5], [0.1, 0.1, 0.1, 0.3, 0.05], "4 non-shooters"),
-])
-def test_rare_construction(pos, fg3a_rate, expected):
-    assert BIG_POS <= 5 and NON_SHOOTER_3PAR == 0.15
-    assert rare_construction(np.array(pos), np.array(fg3a_rate)) == expected
+def test_only_effects_that_lower_a_rating_are_applied():
+    effects = {"off_rtg_rel": {"non_shooters": -0.7, "two_big": -1.2, "no_big": 1.1},
+               "def_rtg_rel": {"non_shooters": 1.1, "two_big": -0.3, "no_big": -0.9}}
+    kept = conservative(effects)
+    assert kept["off_rtg_rel"] == {"non_shooters": -0.7, "two_big": -1.2, "no_big": 0.0}
+    assert kept["def_rtg_rel"] == {"non_shooters": 1.1, "two_big": -0.3, "no_big": 0.0}

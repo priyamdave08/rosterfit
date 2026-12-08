@@ -122,26 +122,6 @@ def realistic_mask(pos: np.ndarray) -> np.ndarray:
     return (pos.min(axis=1) <= 2.6) & (pos.max(axis=1) >= 3.9) & (mean >= 2.2) & (mean <= 3.8)
 
 
-def rare_construction(pos: np.ndarray, fg3a_rate: np.ndarray) -> str | None:
-    """Why a five-man lineup is a rarely played construction, or None if it is common.
-
-    Of real lineups with 300+ possessions (2012 to 2026), 92.6% of possessions had
-    exactly one big; no-big and two-big units were 3.7% each, and four or more
-    non-shooters 0.4%. Those few that do get minutes are the ones that worked (coaches
-    keep a clunky unit only when its players justify it), so neither the team-season
-    model nor the real-lineup check has unbiased evidence for them.
-    """
-    bigs = int((np.asarray(pos, dtype=float) >= BIG_POS).sum())
-    non_shooters = int((np.asarray(fg3a_rate, dtype=float) < NON_SHOOTER_3PAR).sum())
-    if bigs == 0:
-        return "no big"
-    if bigs >= 2:
-        return f"{bigs} bigs"
-    if non_shooters >= 4:
-        return f"{non_shooters} non-shooters"
-    return None
-
-
 def lineup_features_batch(P: np.ndarray, cols: list[str]) -> pd.DataFrame:
     """Equal-weight features for many five-man lineups at once.
 

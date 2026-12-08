@@ -15,7 +15,7 @@ import { LineupTable } from "../components/LineupTable";
 import { PersonPicker } from "../components/PersonPicker";
 import { SpacingMap } from "../components/SpacingMap";
 import { StatLine } from "../components/StatLine";
-import { Empty, ErrorState, Note, RareNote, Skeleton } from "../components/States";
+import { Empty, ErrorState, Note, Skeleton } from "../components/States";
 import { Twill } from "../components/Twill";
 import s from "./Page.module.css";
 
@@ -123,7 +123,6 @@ function UnitStats({ detail }: { detail: LineupDetail }) {
   const m = detail.metrics;
   return (
     <>
-    <RareNote rare={detail.rare} />
     <StatLine
       stats={[
         { label: "Net rating", value: m.net, signed: true, help: "Projected points per 100 possessions vs opponents", evidence: { href: "#drivers", label: "What drives it" } },

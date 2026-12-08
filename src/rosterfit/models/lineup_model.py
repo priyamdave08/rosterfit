@@ -40,10 +40,21 @@ from rosterfit.models.registry import save, tracked_run
 log = logging.getLogger("rosterfit.lineup")
 
 TARGETS = ("off_rtg_rel", "def_rtg_rel")
-# The real-lineup non-shooter correction is zero at one non-shooter (the most common
-# construction) and stops growing at four (too few real lineups beyond that).
+# Lineup construction effects fitted on real five-man lineups
+# (rosterfit.models.lineup_validation), applied on top of the team-season model:
+# non-shooters beyond the first (one is the most common construction; capped at four,
+# beyond which there are too few real lineups), two or more bigs, and no big.
 CORRECTION_PIVOT = 1.0
 CORRECTION_CAP = 4.0
+CONSTRUCTION_TERMS = ("non_shooters", "two_big", "no_big")
+
+
+def construction_terms(n_non_shooters, n_bigs) -> np.ndarray:
+    """(n, 3) design matrix of the construction terms, zero for a lineup with one big
+    and at most one non-shooter."""
+    ns = np.clip(np.asarray(n_non_shooters, dtype=float), CORRECTION_PIVOT, CORRECTION_CAP) - CORRECTION_PIVOT
+    bigs = np.asarray(n_bigs, dtype=float)
+    return np.column_stack([ns, (bigs >= 1.5).astype(float), (bigs < 0.5).astype(float)])
 
 # Signs the data cannot be trusted to learn on its own. Playing time is earned, so the
 # non-shooters who log minutes in team-season data are the ones good enough to justify
@@ -153,17 +164,24 @@ class LineupModel:
     metrics: dict[str, float] = field(default_factory=dict)
     blend: dict[str, float] = field(default_factory=dict)  # weight on the GBM per target
     background: pd.DataFrame | None = None
-    # Per extra non-shooter beyond one, in points per 100 on each target, fitted on real
-    # five-man lineups (rosterfit.models.lineup_validation). Empty when lineup data was
-    # unavailable at training time, in which case no correction is applied.
-    lineup_correction: dict[str, float] = field(default_factory=dict)
+    # Construction effects in points per 100 on each target, {target: {term: coef}} over
+    # CONSTRUCTION_TERMS, fitted on real five-man lineups (rosterfit.models.lineup_validation).
+    # Empty when lineup data was unavailable at training time: no correction is applied.
+    # Models saved before the bigs terms existed hold {target: non-shooter slope}.
+    lineup_correction: dict[str, object] = field(default_factory=dict)
+
+    def _correction_parts(self, X: pd.DataFrame, target: str) -> np.ndarray:
+        """(n, 3) per-term correction for ``target``, in CONSTRUCTION_TERMS order."""
+        c = (getattr(self, "lineup_correction", {}) or {}).get(target, 0.0)
+        coefs = dict(c) if isinstance(c, dict) else {"non_shooters": float(c or 0.0)}
+        if not any(coefs.values()) or "n_non_shooters" not in X:
+            return np.zeros((len(X), len(CONSTRUCTION_TERMS)))
+        bigs = X["n_bigs"] if "n_bigs" in X else np.ones(len(X))
+        b = np.array([coefs.get(k, 0.0) for k in CONSTRUCTION_TERMS])
+        return construction_terms(X["n_non_shooters"], bigs) * b
 
     def _correction(self, X: pd.DataFrame, target: str) -> np.ndarray:
-        c = getattr(self, "lineup_correction", {}) or {}
-        slope = c.get(target, 0.0)
-        if not slope or "n_non_shooters" not in X:
-            return np.zeros(len(X))
-        return slope * (X["n_non_shooters"].clip(upper=CORRECTION_CAP).to_numpy(dtype=float) - CORRECTION_PIVOT)
+        return self._correction_parts(X, target).sum(axis=1)
 
     def _predict_target(self, t: str, X: pd.DataFrame) -> np.ndarray:
         ridge, gbm = self.models[t]
@@ -191,9 +209,11 @@ class LineupModel:
             scaler, reg = ridge[0], ridge[-1]
             z = (f.to_numpy()[0] - scaler.mean_) / scaler.scale_
             contrib += sign * reg.coef_ * z
-            # The real-lineup correction is about non-shooters, so it is shown on that row.
-            if "n_non_shooters" in self.feature_names:
-                contrib[self.feature_names.index("n_non_shooters")] += sign * self._correction(f, t)[0]
+            # Each real-lineup correction is shown on the row it is about.
+            parts = self._correction_parts(f, t)[0]
+            for term, row in zip(CONSTRUCTION_TERMS, ("n_non_shooters", "n_bigs", "n_bigs"), strict=True):
+                if row in self.feature_names:
+                    contrib[self.feature_names.index(row)] += sign * parts[CONSTRUCTION_TERMS.index(term)]
         out = pd.DataFrame({"feature": self.feature_names, "value": f.iloc[0].to_numpy(),
                             "net_impact": contrib})
         return out.reindex(out["net_impact"].abs().sort_values(ascending=False).index).head(top)
@@ -251,7 +271,7 @@ def train(df: pd.DataFrame | None = None) -> LineupModel:
             lm.lineup_correction, lineup_metrics = validate_and_correct(feats, lm.blend, df)
             metrics.update(lineup_metrics)
         except Exception as exc:  # noqa: BLE001 - network, missing nba_api, schema changes
-            log.warning("real-lineup validation skipped, no non-shooter correction applied: %s", exc)
+            log.warning("real-lineup validation skipped, no construction correction applied: %s", exc)
         lm.metrics = metrics
         log_run(params={"features": len(feats), "gbm": type(gbm_proto).__name__,
                         "validation": "leave-season-out GroupKFold"}, metrics=metrics)
