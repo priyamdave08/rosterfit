@@ -25,7 +25,7 @@ log = logging.getLogger("rosterfit.demo")
 BUNDLE_NAME = "rosterfit-demo.tar.gz"
 DEFAULT_URL = f"https://raw.githubusercontent.com/priyamdave08/rosterfit/demo-data/{BUNDLE_NAME}"
 # Update together with the bundle on the demo-data branch.
-BUNDLE_SHA256 = "dfafe7fb98ce3db3ef6e946e8c4b949d57c7eab9bcf11d7d0c444e5271d69f11"
+BUNDLE_SHA256 = "1508d8f7a3cf26d134ecacf9d6a6506dba459accec25636f82967fa8182f212e"
 MODEL_FILES = ("archetypes.joblib", "lineup_model.joblib", "prospect_model.joblib", "trajectory_gmm.joblib")
 ALLOWED = {"rosterfit.duckdb", *(f"models/{m}" for m in MODEL_FILES)}
 
