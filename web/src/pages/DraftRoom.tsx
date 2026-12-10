@@ -6,10 +6,11 @@ import { fixed, height, pct, signed } from "../lib/format";
 import { scrollToElement } from "../lib/motion";
 import { useTeam } from "../lib/team";
 import { useUrlParam } from "../lib/url";
-import type { Board, DraftFit, Memo, ProspectReport } from "../lib/types";
+import type { Board, CollegeSeason, DraftFit, Memo, ProspectReport } from "../lib/types";
 import { DriverBars, ShareBars, ZoneChart } from "../components/Charts";
-import { Button, Checks, LeadSection, PageHeader, Section, Slider, TextField } from "../components/Controls";
-import { DataTable } from "../components/DataTable";
+import { Button, Checks, LeadSection, PageHeader, Section, Segmented, Slider, TextField } from "../components/Controls";
+import { DataTable, type Column } from "../components/DataTable";
+import { Headshot } from "../components/Headshot";
 import { LineupPanel } from "../components/LineupPanel";
 import { MemoText } from "../components/MemoText";
 import { PersonPicker } from "../components/PersonPicker";
@@ -101,9 +102,12 @@ export function DraftRoom() {
                   align: "left",
                   sortValue: (r) => r.player,
                   render: (r) => (
-                    <button type="button" className={s.linkBtn} onClick={() => choose(r.torvik_id)} aria-pressed={selected === r.torvik_id}>
-                      {r.player}
-                    </button>
+                    <span className={s.inlineNums}>
+                      <Headshot person={{ name: r.player, jersey: null, headshot: r.headshot }} />
+                      <button type="button" className={s.linkBtn} onClick={() => choose(r.torvik_id)} aria-pressed={selected === r.torvik_id}>
+                        {r.player}
+                      </button>
+                    </span>
                   ),
                 },
                 { key: "school", header: "School", align: "left", sortValue: (r) => r.team, render: (r) => r.team },
@@ -144,6 +148,13 @@ function ProspectReportView({ id }: { id: number }) {
   const p = r.profile;
   return (
     <Section id="report" title={`${p.player}, ${p.team}`} description="Probabilities, the college stats behind the grade, his college shot profile and the most similar past draftees.">
+      <div className={s.cardHead}>
+        <Headshot person={{ name: p.player, jersey: null, headshot: r.headshot }} size="lg" />
+        <div className={s.cardIdent}>
+          <p className={s.cardTeam}>{[p.team, p.class_yr, p.height_in != null ? height(p.height_in) : null, p.age_at_draft != null ? `${p.age_at_draft.toFixed(1)} on draft night` : null].filter(Boolean).join(", ")}</p>
+          <p className={s.hint}>Photo: ESPN. Stats: Bart Torvik.</p>
+        </div>
+      </div>
       <StatLine
         stats={[
           { label: "Grade", value: `${p.grade} (${p.grade_score.toFixed(0)})`, help: "Letter grade and percentile" },
@@ -165,6 +176,7 @@ function ProspectReportView({ id }: { id: number }) {
         </div>
         {meta && <ZoneChart title="College shot profile" scheme="college" zones={r.zones} labels={meta.college_label_pos} />}
       </div>
+      {r.college.length > 0 && <CollegeTable seasons={r.college} />}
       <div className={s.subsection}>
         <h3>Historical comps</h3>
         <p className={s.hint}>Nearest college profiles among past draftees, and how their first four NBA seasons went.</p>
@@ -206,9 +218,92 @@ function ProspectReportView({ id }: { id: number }) {
   );
 }
 
+type CView = "box" | "efficiency" | "shooting";
+const CVIEWS: { value: CView; label: string }[] = [
+  { value: "box", label: "Per game" },
+  { value: "efficiency", label: "Efficiency" },
+  { value: "shooting", label: "Shooting" },
+];
+const cnum = (key: string, header: string, get: (x: CollegeSeason) => number | null | undefined, dp = 1, help?: string): Column<CollegeSeason> => ({
+  key,
+  header,
+  help,
+  sortValue: (x) => get(x) ?? -Infinity,
+  render: (x) => fixed(get(x), dp),
+});
+/** Makes-attempts with the percentage, e.g. "41-62, 66%"; n/a when he took none. */
+const made = (key: string, header: string, m: (x: CollegeSeason) => number, a: (x: CollegeSeason) => number, help?: string): Column<CollegeSeason> => ({
+  key,
+  header,
+  help,
+  sortValue: (x) => (a(x) ? m(x) / a(x) : -Infinity),
+  render: (x) => (a(x) ? `${m(x).toFixed(0)}-${a(x).toFixed(0)}, ${pct(m(x) / a(x))}` : "n/a"),
+});
+const CBASE: Column<CollegeSeason>[] = [
+  { key: "s", header: "Season", align: "left", sortValue: (x) => x.season, render: (x) => `${x.season - 1}-${String(x.season).slice(-2)}` },
+  { key: "t", header: "School", align: "left", render: (x) => x.team },
+  { key: "c", header: "Class", align: "left", render: (x) => x.class_yr ?? "n/a" },
+  cnum("gp", "G", (x) => x.gp, 0),
+  cnum("mpg", "MPG", (x) => x.mpg),
+];
+const CCOLUMNS: Record<CView, Column<CollegeSeason>[]> = {
+  box: [
+    ...CBASE,
+    cnum("pts", "PTS", (x) => x.pts_pg),
+    cnum("reb", "REB", (x) => x.reb_pg),
+    cnum("oreb", "OREB", (x) => x.oreb_pg),
+    cnum("ast", "AST", (x) => x.ast_pg),
+    cnum("stl", "STL", (x) => x.stl_pg),
+    cnum("blk", "BLK", (x) => x.blk_pg),
+    cnum("ato", "AST/TO", (x) => x.ast_tov, 2),
+  ],
+  efficiency: [
+    ...CBASE,
+    cnum("ortg", "ORtg", (x) => x.ortg, 1, "Points produced per 100 possessions"),
+    cnum("drtg", "Adj. DRtg", (x) => x.adj_drtg, 1, "Points allowed per 100 possessions, adjusted for opponents"),
+    cnum("usg", "USG%", (x) => x.usg),
+    cnum("ts", "TS%", (x) => x.ts),
+    cnum("efg", "eFG%", (x) => x.efg),
+    cnum("astp", "AST%", (x) => x.ast_pct),
+    cnum("tov", "TOV%", (x) => x.tov_pct),
+    cnum("orb", "OREB%", (x) => x.orb_pct),
+    cnum("drb", "DREB%", (x) => x.drb_pct),
+    cnum("stlp", "STL%", (x) => x.stl_pct),
+    cnum("blkp", "BLK%", (x) => x.blk_pct),
+    cnum("obpm", "OBPM", (x) => x.obpm),
+    cnum("dbpm", "DBPM", (x) => x.dbpm),
+    cnum("porpag", "PORPAG", (x) => x.porpag, 2, "Points over replacement per adjusted game, on offense"),
+  ],
+  shooting: [
+    ...CBASE,
+    made("rim", "At rim", (x) => x.rim_m, (x) => x.rim_a, "Makes-attempts at the rim, from play-by-play"),
+    made("dunk", "Dunks", (x) => x.dunk_m, (x) => x.dunk_a),
+    made("mid", "Mid-range", (x) => x.mid_m, (x) => x.mid_a, "Two-point jumpers"),
+    made("fg2", "2P", (x) => x.fg2m, (x) => x.fg2a),
+    made("fg3", "3P", (x) => x.fg3m, (x) => x.fg3a),
+    made("ft", "FT", (x) => x.ftm, (x) => x.fta),
+    cnum("ftr", "FT rate", (x) => x.ftr, 1, "Free throw attempts per 100 field goal attempts"),
+  ],
+};
+
+function CollegeTable({ seasons }: { seasons: CollegeSeason[] }) {
+  const [view, setView] = useState<CView>("box");
+  return (
+    <div className={s.subsection}>
+      <h3>College seasons</h3>
+      <p className={s.hint}>Every season Bart Torvik lists for him, the current one included even when it is only a few games old.</p>
+      <Segmented<CView> label="Stats" options={CVIEWS} value={view} onChange={setView} />
+      <DataTable caption={`College seasons, ${CVIEWS.find((v) => v.value === view)!.label.toLowerCase()}`} rowKey={(x) => `${x.season}-${x.team}`} rows={seasons} columns={CCOLUMNS[view]} />
+    </div>
+  );
+}
+
 function TeamFit({ board }: { board: Board["prospects"] }) {
   const { team, teamInfo } = useTeam();
-  const options = useMemo(() => board.slice(0, 200).map((p) => ({ id: String(p.torvik_id), label: `${p.player} (${p.team})` })), [board]);
+  const options = useMemo(
+    () => board.slice(0, 200).map((p) => ({ id: String(p.torvik_id), label: `${p.player} (${p.team})`, person: { name: p.player, jersey: null, headshot: p.headshot } })),
+    [board],
+  );
   const [chosen, setChosen] = useState<string[] | null>(null);
   const ids = chosen ?? options.slice(0, 6).map((o) => o.id);
   const [weight, setWeight] = useState(0.65);
@@ -246,7 +341,7 @@ function TeamFit({ board }: { board: Board["prospects"] }) {
             rowKey={(r) => r.player_id}
             rows={fit.data.rows}
             columns={[
-              { key: "p", header: "Player", align: "left", render: (r) => r.player },
+              { key: "p", header: "Player", align: "left", render: (r) => <span className={s.inlineNums}><Headshot person={{ name: r.player, jersey: null, headshot: r.headshot }} />{r.player}</span> },
               { key: "g", header: "Grade", align: "left", render: (r) => r.grade },
               { key: "sc", header: "Score", sortValue: (r) => r.grade_score, render: (r) => fixed(r.grade_score, 0) },
               { key: "fit", header: "Fit", sortValue: (r) => r.fit_score, render: (r) => <Bar value={r.fit_score / 100} />, help: "0 to 100, 50 = neutral" },

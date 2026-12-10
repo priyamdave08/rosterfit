@@ -22,6 +22,10 @@ RAW_TABLES = {
     "raw_rosters": "rosters.parquet",
     "raw_teams": "teams.parquet",
 }
+# Built after the warehouse by a separate step; an empty table until that has run.
+OPTIONAL_TABLES = {
+    "raw_headshots": ("headshots.parquet", "player_id VARCHAR, headshot VARCHAR"),
+}
 
 
 @contextmanager
@@ -41,6 +45,12 @@ def build(path: Path | str | None = None) -> None:
             if not src.exists():
                 raise FileNotFoundError(f"{src} missing - run `rosterfit ingest` first")
             con.execute(f"CREATE OR REPLACE TABLE {table} AS SELECT * FROM read_parquet(?)", [str(src)])
+        for table, (fname, schema) in OPTIONAL_TABLES.items():
+            src = config.PROCESSED_DIR / fname
+            if src.exists():
+                con.execute(f"CREATE OR REPLACE TABLE {table} AS SELECT * FROM read_parquet(?)", [str(src)])
+            else:
+                con.execute(f"CREATE OR REPLACE TABLE {table} ({schema})")
         for sql_file in sorted(config.SQL_DIR.glob("*.sql")):
             log.info("running %s", sql_file.name)
             con.execute(sql_file.read_text())

@@ -52,7 +52,7 @@
 .inlineNums {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--s-2);
   white-space: nowrap;
 }
 .details {
@@ -157,6 +157,21 @@
   display: flex;
   align-items: center;
   gap: var(--s-4);
+}
+.cardIdent {
+  display: grid;
+  gap: var(--s-1);
+  min-width: 0;
+}
+.cardIdent h2 {
+  margin: 0;
+}
+.cardTeam {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  font-weight: 600;
 }
 .selectField {
   display: grid;

@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 
-.PHONY: install data db train all app api test lint docker synth
+.PHONY: install data db train headshots all app api test lint docker synth
 
 install:          ## create venv and install everything
 	uv venv --python 3.12 .venv && uv pip install --python $(PY) -e ".[dev,aws,api,train]"
@@ -14,7 +14,10 @@ db:               ## build DuckDB staging views + marts
 train:            ## archetypes, lineup model, prospect model (logged to MLflow)
 	$(PY) -m rosterfit.cli train
 
-all: data db train
+headshots:        ## ESPN headshot links for free agents and college prospects, then reload them into DuckDB
+	$(PY) -m rosterfit.ingest.headshots && $(PY) -m rosterfit.cli build-db
+
+all: data db train headshots
 
 app:              ## Streamlit front-office dashboard on :8501
 	.venv/bin/streamlit run src/rosterfit/app/streamlit_app.py

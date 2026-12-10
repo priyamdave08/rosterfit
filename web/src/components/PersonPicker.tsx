@@ -1,12 +1,12 @@
 import { useId, useMemo, useRef, useState } from "react";
 import type { Person } from "../lib/types";
-import { Twill } from "./Twill";
+import { Headshot } from "./Headshot";
 import s from "./PersonPicker.module.css";
 
 interface Option {
   id: string;
   label: string;
-  person?: Pick<Person, "name" | "jersey">;
+  person?: Pick<Person, "name" | "jersey" | "headshot">;
 }
 
 interface Props {
@@ -72,7 +72,7 @@ export function PersonPicker({ label, options, value, onChange, max, placeholder
             const o = byId.get(v);
             return (
               <li key={v} className={s.chip}>
-                {o?.person && <Twill person={o.person} />}
+                {o?.person && <Headshot person={o.person} />}
                 <span>{o?.label ?? v}</span>
                 <button type="button" className={s.remove} aria-label={`Remove ${o?.label ?? v}`} onClick={() => onChange(value.filter((x) => x !== v))}>
                   <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
@@ -149,7 +149,7 @@ export function PersonPicker({ label, options, value, onChange, max, placeholder
                 }}
                 onMouseEnter={() => setActive(i)}
               >
-                {o.person && <Twill person={o.person} />}
+                {o.person && <Headshot person={o.person} />}
                 <span>{o.label}</span>
               </li>
             ))

@@ -67,18 +67,22 @@ def team_tag(c: Context, pid: str) -> str:
     return t if isinstance(t, str) and t else "FA"
 
 
+def _link(v) -> str | None:
+    return v if isinstance(v, str) and v.startswith("https://") else None
+
+
 def person(c: Context, pid: str, jerseys: dict[str, str] | None = None) -> dict:
-    """Name, label and jersey for any id (B-Ref id or prospect:<torvik_id>)."""
+    """Name, label, jersey and headshot for any id (B-Ref id or prospect:<torvik_id>)."""
     tid = _prospect_id(pid)
     if tid is not None:
         pr = c.prospects.loc[tid]
         return {"id": pid, "name": str(pr["player"]), "short": short_name(str(pr["player"])), "jersey": None,
                 "team": str(pr["team"]), "label": f"{pr['player']} ({pr['team']}, prospect {pr['grade']})",
-                "kind": "prospect"}
+                "kind": "prospect", "headshot": _link(pr.get("headshot"))}
     name = str(c.players.loc[pid, "player"])
     tag = team_tag(c, pid)
     return {"id": pid, "name": name, "short": short_name(name), "jersey": (jerseys or _jerseys(c)).get(pid),
-            "team": tag, "label": f"{name} ({tag})", "kind": "nba"}
+            "team": tag, "label": f"{name} ({tag})", "kind": "nba", "headshot": _link(c.players.loc[pid].get("headshot"))}
 
 
 def resolve(c: Context, pid: str) -> pd.Series:
@@ -236,7 +240,16 @@ def board(min_minutes: float = 250, min_draft: float = 0.5, classes: str = "Fr,S
     if q.strip():
         b = b.loc[rank_search(b["player"], q, limit=None)]
     rows = b[BOARD_COLS].head(200).reset_index().rename(columns={"index": "torvik_id"})
+    rows["headshot"] = [_link(h) for h in b["headshot"].head(200)] if "headshot" in b else None
     return _clean({"count": len(b), "prospects": rows})
+
+
+# Every college season of his as Torvik reports it: production, efficiency and shot making.
+COLLEGE_COLS = ["season", "team", "conf", "class_yr", "gp", "mpg", "pts_pg", "reb_pg", "oreb_pg",
+                "dreb_pg", "ast_pg", "stl_pg", "blk_pg", "ortg", "adj_drtg", "usg", "efg", "ts", "ast_pct",
+                "tov_pct", "orb_pct", "drb_pct", "stl_pct", "blk_pct", "ftr", "ast_tov", "porpag", "dporpag",
+                "obpm", "dbpm", "rim_m", "rim_a", "rim_pct", "mid_m", "mid_a", "mid_pct", "fg2m", "fg2a", "fg2_pct",
+                "fg3m", "fg3a", "fg3_pct", "ftm", "fta", "ft_pct", "dunk_m", "dunk_a"]
 
 
 @router.get("/prospects/{torvik_id}")
@@ -250,7 +263,10 @@ def prospect_report(torvik_id: int) -> dict:
     tiers = [{"path": n, "prob": r[f"p_{n.lower().replace(' ', '_')}"]} for n in c.prospect_model.tier_names]
     zones = shots.college_zones(r, college_zone_averages())
     comps = c.prospect_model.comps(c.prospects.loc[[torvik_id]], k=6)
-    return _clean({"torvik_id": torvik_id, "profile": r[BOARD_COLS], "tiers": tiers,
+    college = query(f"SELECT {', '.join(COLLEGE_COLS)} FROM stg_college WHERE torvik_id = ? ORDER BY season DESC",
+                    [torvik_id])
+    return _clean({"torvik_id": torvik_id, "profile": r[BOARD_COLS], "headshot": _link(r.get("headshot")),
+                   "college": college, "tiers": tiers,
                    "drivers": expl[["feature", "label", "value", "impact_vorp"]],
                    "zones": {k: {"freq": z.freq, "fg": z.fg, "lg_fg": z.lg_fg} for k, z in zones.items()},
                    "comps": comps[["nba_name", "team", "draft_year", "pick", "outcome", "vorp_4yr", "mp_4yr",
@@ -301,7 +317,8 @@ def draft_fit(body: FitBody) -> dict:
     best = lineup_detail(c, list(with_him.iloc[0]["player_ids"]), highlight=top["player_id"]) if len(with_him) else None
     cols = ["player_id", "player", "grade", "grade_score", "fit_score", "board_score", "gain_vs_current_best",
             "synergy", "displaces", "bust_prob", "hit_prob"]
-    return _clean({"team": t, "talent_weight": body.talent_weight, "rows": cmp[cols], "best_with_top": best})
+    rows = cmp[cols].assign(headshot=[person(c, pid)["headshot"] for pid in cmp["player_id"]])
+    return _clean({"team": t, "talent_weight": body.talent_weight, "rows": rows, "best_with_top": best})
 
 
 # --------------------------------------------------------------------------- signings and trades
@@ -373,8 +390,39 @@ RADAR_LABELS = {"bpm": "BPM", "obpm": "Off. BPM", "dbpm": "Def. BPM", "ts_pct": 
                 "ast_pct": "Assists", "tov_pct": "Ball security", "trb_pct": "Rebounding", "stl_pct": "Steals",
                 "blk_pct": "Blocks", "fg3_pct_eb": "3P% (shrunk)", "fg3a_per_poss": "3PA volume",
                 "rim_freq": "Rim pressure"}
-SEASON_COLS = ["season", "team_id", "age", "g", "mp", "per", "ts_pct", "usg_pct", "bpm", "vorp", "ws_per_48",
-               "off_rtg", "def_rtg"]
+SEASON_COLS = ["season", "team_id", "age", "g", "mp", "per", "ts_pct", "usg_pct", "bpm", "obpm", "dbpm", "vorp",
+               "ws", "ows", "dws", "ws_per_48", "off_rtg", "def_rtg", "ast_pct", "tov_pct", "orb_pct", "drb_pct",
+               "trb_pct", "stl_pct", "blk_pct",
+               # per 100 possessions
+               "pts_per_poss", "trb_per_poss", "ast_per_poss", "stl_per_poss", "blk_per_poss", "tov_per_poss",
+               "fga_per_poss", "fg3a_per_poss", "fta_per_poss",
+               # shooting
+               "efg_pct", "fg2_pct", "fg3_pct", "ft_pct", "fg3a_per_fga_pct", "fta_per_fga_pct", "avg_dist",
+               "pct_fga_00_03", "fg_pct_00_03", "pct_fga_10_16", "pct_fga_16_xx", "pct_fg3a_corner3",
+               "fg_pct_corner3", "pct_fga_dunk", "pct_ast_fg2", "pct_ast_fg3"]
+# One season row per player: the multi-team total when he was traded (2TM, 3TM...), else his only team.
+SEASONS_SQL = """
+SELECT ps.*, pp.trb_per_poss, pp.stl_per_poss, pp.blk_per_poss
+FROM mart_player_season ps
+LEFT JOIN (
+    SELECT player_id, season, trb_per_poss, stl_per_poss, blk_per_poss FROM raw_per_poss
+    QUALIFY row_number() OVER (PARTITION BY player_id, season
+                               ORDER BY (team_id LIKE '%TM' OR team_id = 'TOT') DESC, g DESC) = 1
+) pp USING (player_id, season)
+WHERE ps.player_id = ?
+ORDER BY season DESC
+"""
+
+
+def _bio(r: pd.Series) -> dict:
+    """Roster bio from ESPN; empty for players not on a roster today."""
+    def num(k):
+        v = r.get(k)
+        return None if v is None or pd.isna(v) else float(v)
+    pos = r.get("position")
+    return {"position": pos if isinstance(pos, str) else None, "height_in": num("height_in"),
+            "weight_lb": num("weight_lb"), "age": num("bio_age") if num("bio_age") is not None else num("age"),
+            "experience": num("experience")}
 
 
 @router.get("/players/{pid}")
@@ -386,7 +434,7 @@ def player_card(pid: str) -> dict:
     pool = c.players[c.players["mp"] >= 500]
     pct = [stats.percentileofscore(pool[s].dropna(), r[s]) for s in RADAR]
     pct = [100 - x if s == "tov_pct" else x for s, x in zip(RADAR, pct, strict=False)]
-    seasons = query("SELECT * FROM mart_player_season WHERE player_id = ? ORDER BY season DESC", [pid])
+    seasons = query(SEASONS_SQL, [pid])
     league_now = nba_zone_averages()
     zones = {}
     for _, row in seasons.iterrows():
@@ -394,6 +442,7 @@ def player_card(pid: str) -> dict:
         zc = shots.nba_zones(row, nba_zone_averages(sea) if sea < config.CURRENT_SEASON else league_now)
         zones[str(sea)] = {k: {"freq": z.freq, "fg": z.fg, "lg_fg": z.lg_fg} for k, z in zc.items()}
     return _clean({**person(c, pid), "archetype": r.get("archetype"), "bpm": r["bpm"], "ts_pct": r["ts_pct"],
-                   "source": r["source"],
+                   "usg_pct": r["usg_pct"],
+                   "source": r["source"], "bio": _bio(r),
                    "percentiles": [{"stat": s, "label": RADAR_LABELS[s], "pct": v} for s, v in zip(RADAR, pct, strict=False)],
                    "seasons": seasons[SEASON_COLS] if len(seasons) else [], "zones": zones})

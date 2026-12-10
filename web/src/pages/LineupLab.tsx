@@ -16,7 +16,7 @@ import { PersonPicker } from "../components/PersonPicker";
 import { SpacingMap } from "../components/SpacingMap";
 import { StatLine } from "../components/StatLine";
 import { Empty, ErrorState, Note, Skeleton } from "../components/States";
-import { Twill } from "../components/Twill";
+import { Headshot } from "../components/Headshot";
 import s from "./Page.module.css";
 
 type Pool = "roster" | "league" | "prospects";
@@ -308,7 +308,7 @@ function SavedLineups({ saved, onRemove }: { saved: Saved[]; onRemove: (i: numbe
               x.r ? (
                 <span className={s.inlineNums}>
                   {x.r.players.map((p) => (
-                    <Twill key={p.id} person={p} />
+                    <Headshot key={p.id} person={p} />
                   ))}
                   <span>{x.r.players.map((p) => p.short).join(", ")}</span>
                 </span>
@@ -355,7 +355,7 @@ function RosterProfiles() {
             rowKey={(p) => p.id}
             rows={roster.data}
             columns={[
-              { key: "player", header: "Player", align: "left", sortValue: (p) => p.name, render: (p) => <span className={s.inlineNums}><Twill person={p} />{p.name}</span> },
+              { key: "player", header: "Player", align: "left", sortValue: (p) => p.name, render: (p) => <span className={s.inlineNums}><Headshot person={p} />{p.name}</span> },
               { key: "source", header: "Profile source", align: "left", render: (p) => p.source },
               { key: "arch", header: "Archetype", align: "left", render: (p) => p.archetype ?? "n/a" },
               { key: "mp", header: "Minutes", sortValue: (p) => p.mp, render: (p) => fixed(p.mp, 0) },

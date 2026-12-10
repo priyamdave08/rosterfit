@@ -126,6 +126,15 @@ def _match_rosters(rosters: pd.DataFrame, players: pd.DataFrame) -> pd.Series:
     return ids
 
 
+def _headshots() -> pd.Series:
+    """player_id -> headshot link from ``raw_headshots`` (empty before that step has run)."""
+    try:
+        df = query("SELECT player_id, headshot FROM raw_headshots")
+    except Exception:  # noqa: BLE001 - a warehouse built before the table existed
+        return pd.Series(dtype=object)
+    return df.drop_duplicates("player_id").set_index("player_id")["headshot"]
+
+
 def _college_rows_for_nba_players(pm: ProspectModel) -> pd.DataFrame:
     """Final college season (engineered) for every drafted NBA player we can link."""
     df = query("""
@@ -195,6 +204,10 @@ def build_context() -> Context:
     players["current_team"] = bio["team_abbr"].reindex(players.index)
     players["height_in"] = bio["height_in"].reindex(players.index)
     players["headshot"] = bio["headshot"].reindex(players.index)
+    players["position"] = bio["position"].reindex(players.index)
+    players["weight_lb"] = bio["weight_lb"].reindex(players.index)
+    players["experience"] = bio["experience"].reindex(players.index)
+    players["bio_age"] = bio["age"].reindex(players.index)
 
     # Archetypes.
     try:
@@ -222,6 +235,12 @@ def build_context() -> Context:
         prospects = prospects.sort_values("expected_vorp_4yr", ascending=False)
     else:
         prospects = pd.DataFrame()
+
+    # Headshots for players ESPN's NBA rosters don't cover (free agents, college prospects).
+    shots_ = _headshots()
+    players["headshot"] = players["headshot"].fillna(shots_.reindex(players.index))
+    if len(prospects):
+        prospects["headshot"] = shots_.reindex([f"prospect:{t}" for t in prospects.index]).to_numpy()
 
     log.info("context: %d players, %d rostered, %d prospects", len(players), rosters["player_id"].notna().sum(),
              len(prospects))

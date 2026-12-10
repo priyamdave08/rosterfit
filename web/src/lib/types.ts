@@ -28,6 +28,8 @@ export interface Person {
   team: string;
   label: string;
   kind: "nba" | "prospect";
+  /** ESPN headshot link, or null when ESPN has no photo of him. */
+  headshot: string | null;
 }
 
 export interface LineupRow {
@@ -125,6 +127,7 @@ export interface Prospect {
   archetype: string | null;
   total_min: number;
   draft_prob: number;
+  headshot: string | null;
 }
 
 export interface Board {
@@ -149,9 +152,63 @@ export interface Comp {
   similarity: number;
 }
 
+/** One college season, as Bart Torvik reports it. Shooting pcts (fg3_pct...) are 0 to 1; rate
+ * stats (efg, ts, usg, ast_pct...) are 0 to 100. */
+export interface CollegeSeason {
+  season: number;
+  team: string;
+  conf: string | null;
+  class_yr: string | null;
+  gp: number;
+  mpg: number;
+  pts_pg: number;
+  reb_pg: number;
+  oreb_pg: number;
+  dreb_pg: number;
+  ast_pg: number;
+  stl_pg: number;
+  blk_pg: number;
+  ortg: number;
+  adj_drtg: number;
+  usg: number;
+  efg: number;
+  ts: number;
+  ast_pct: number;
+  tov_pct: number;
+  orb_pct: number;
+  drb_pct: number;
+  stl_pct: number;
+  blk_pct: number;
+  ftr: number;
+  ast_tov: number;
+  porpag: number;
+  dporpag: number;
+  obpm: number;
+  dbpm: number;
+  rim_m: number;
+  rim_a: number;
+  rim_pct: number | null;
+  mid_m: number;
+  mid_a: number;
+  mid_pct: number | null;
+  fg2m: number;
+  fg2a: number;
+  fg2_pct: number | null;
+  fg3m: number;
+  fg3a: number;
+  fg3_pct: number | null;
+  ftm: number;
+  fta: number;
+  ft_pct: number | null;
+  dunk_m: number;
+  dunk_a: number;
+}
+
 export interface ProspectReport {
   torvik_id: number;
   profile: Prospect;
+  headshot: string | null;
+  college: CollegeSeason[];
   tiers: { path: string; prob: number }[];
   drivers: Driver[];
   zones: Record<string, Zone>;
@@ -176,6 +233,7 @@ export interface FitRow {
   displaces: string;
   bust_prob: number;
   hit_prob: number;
+  headshot: string | null;
 }
 
 export interface DraftFit {
@@ -204,6 +262,8 @@ export interface MoveResult {
   best_after: LineupDetail;
 }
 
+/** One NBA season (the multi-team total when he was traded). Percentages of attempts are 0 to 1;
+ * rate stats (ast_pct, usg_pct...) are Basketball-Reference's 0 to 100. */
 export interface Season {
   season: number;
   team_id: string;
@@ -214,17 +274,64 @@ export interface Season {
   ts_pct: number;
   usg_pct: number;
   bpm: number;
+  obpm: number;
+  dbpm: number;
   vorp: number;
+  ws: number;
+  ows: number;
+  dws: number;
   ws_per_48: number;
   off_rtg: number;
   def_rtg: number;
+  ast_pct: number;
+  tov_pct: number;
+  orb_pct: number;
+  drb_pct: number;
+  trb_pct: number;
+  stl_pct: number;
+  blk_pct: number;
+  pts_per_poss: number;
+  trb_per_poss: number | null;
+  ast_per_poss: number;
+  stl_per_poss: number | null;
+  blk_per_poss: number | null;
+  tov_per_poss: number;
+  fga_per_poss: number;
+  fg3a_per_poss: number;
+  fta_per_poss: number;
+  efg_pct: number;
+  fg2_pct: number | null;
+  fg3_pct: number | null;
+  ft_pct: number | null;
+  fg3a_per_fga_pct: number;
+  fta_per_fga_pct: number;
+  avg_dist: number | null;
+  pct_fga_00_03: number | null;
+  fg_pct_00_03: number | null;
+  pct_fga_10_16: number | null;
+  pct_fga_16_xx: number | null;
+  pct_fg3a_corner3: number | null;
+  fg_pct_corner3: number | null;
+  pct_fga_dunk: number | null;
+  pct_ast_fg2: number | null;
+  pct_ast_fg3: number | null;
+}
+
+export interface Bio {
+  position: string | null;
+  height_in: number | null;
+  weight_lb: number | null;
+  age: number | null;
+  experience: number | null;
 }
 
 export interface PlayerCard extends Person {
   archetype: string | null;
   bpm: number;
   ts_pct: number;
+  usg_pct: number;
   source: string;
+  bio: Bio;
   percentiles: { stat: string; label: string; pct: number }[];
   seasons: Season[];
   zones: Record<string, Record<string, Zone>>;

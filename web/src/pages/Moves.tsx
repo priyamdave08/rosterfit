@@ -12,7 +12,7 @@ import { LineupTable } from "../components/LineupTable";
 import { PersonPicker } from "../components/PersonPicker";
 import { StatLine } from "../components/StatLine";
 import { ErrorState, Note, Skeleton } from "../components/States";
-import { Twill } from "../components/Twill";
+import { Headshot } from "../components/Headshot";
 import s from "./Page.module.css";
 
 type Mode = "signing" | "trade";
@@ -111,7 +111,7 @@ export function Moves() {
             rowKey={(p) => p.id}
             rows={r.players}
             columns={[
-              { key: "p", header: "Player", align: "left", render: (p) => <span className={s.inlineNums}><Twill person={p} incoming />{p.name}</span> },
+              { key: "p", header: "Player", align: "left", render: (p) => <span className={s.inlineNums}><Headshot person={p} incoming />{p.name}</span> },
               { key: "b", header: "Best lineup with him", render: (p) => signed(p.best_with) },
               { key: "r", header: "Replaces", align: "left", render: (p) => p.displaces ?? "n/a" },
               { key: "s", header: "Synergy", render: (p) => signed(p.synergy, 2), help: "How much more he helps this team than the median NBA team" },

@@ -1,7 +1,7 @@
 import { signed } from "../lib/format";
 import type { LineupRow } from "../lib/types";
 import { DataTable, type Column } from "./DataTable";
-import { Twill } from "./Twill";
+import { Headshot } from "./Headshot";
 import s from "./LineupTable.module.css";
 
 interface Props {
@@ -29,7 +29,7 @@ export function LineupTable({ rows, caption, selected, onSelect, shooterHelp, co
             {!compact && (
               <span className={s.nums}>
                 {r.players.map((p) => (
-                  <Twill key={p.id} person={p} />
+                  <Headshot key={p.id} person={p} />
                 ))}
               </span>
             )}

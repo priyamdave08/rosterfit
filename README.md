@@ -72,7 +72,7 @@ ESPN live rosters ────┘   (cached)   marts    ├─ college → NBA t
 ### Data
 * **Basketball-Reference**: advanced, per-100-possession and shooting-zone tables for every player since 2010-11, team ratings, and every draft class with career outcomes. Pages are cached and requests are spaced to respect the site's rate limit.
 * **Bart Torvik**: every Division I player-season since 2010 (BPM, usage, shooting by zone, recruiting rank, birth date, draft pick).
-* **ESPN**: current rosters for all 30 teams, refreshed on each run.
+* **ESPN**: current rosters for all 30 teams, refreshed on each run, and headshot links for every player the site shows. Rostered players come with one; free agents are found through ESPN's player search by exact name, and college prospects are matched on ESPN's Division I rosters within their own school, so a namesake elsewhere never lends his photo. Only the links are stored. Players with no ESPN photo show their jersey number or initials.
 
 Everything lands in DuckDB. SQL in [`src/rosterfit/db/sql`](src/rosterfit/db/sql) builds staging views and analysis marts, including the join that links each draftee to his final college season (by draft year and pick, with a Jaro-Winkler name check; average name similarity 0.997).
 
@@ -137,7 +137,7 @@ The VPC uses public subnets and no NAT gateway, so idle cost stays near zero. No
 
 ```bash
 make install        # Python 3.12 venv via uv
-make all            # ingest (~7 min first time, cached after) -> SQL marts -> train
+make all            # ingest (~7 min first time, cached after) -> SQL marts -> train -> headshots
 make app            # http://localhost:8501
 ```
 
