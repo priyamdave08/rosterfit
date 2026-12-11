@@ -71,7 +71,7 @@ export function DraftRoom() {
   return (
     <>
       <PageHeader title={`Draft Room, ${teamInfo?.name ?? team}`} />
-      <LeadSection title="Big board" description="Grade = percentile of expected 4-year VORP among college draftees since 2010, from college stats only (draft slot is not an input). Select a name for his report.">
+      <LeadSection title="Big board">
         <div className={s.filters} role="group" aria-label="Board filters">
         <Slider label="Min. college minutes" value={minMin} min={0} max={1500} step={50} onChange={setMinMin} />
         <Slider label="Min. draftability" value={minDraft} min={0} max={1} step={0.05} onChange={setMinDraft} format={(v) => v.toFixed(2)} help="Probability of being drafted, from a model of every final college season since 2010." />
@@ -147,7 +147,7 @@ function ProspectReportView({ id }: { id: number }) {
   const r = report.data;
   const p = r.profile;
   return (
-    <Section id="report" title={`${p.player}, ${p.team}`} description="Probabilities, the college stats behind the grade, his college shot profile and the most similar past draftees.">
+    <Section id="report" title={`${p.player}, ${p.team}`}>
       <div className={s.cardHead}>
         <Headshot person={{ name: p.player, jersey: null, headshot: r.headshot }} size="lg" />
         <div className={s.cardIdent}>
@@ -314,7 +314,6 @@ function TeamFit({ board }: { board: Board["prospects"] }) {
   return (
     <Section
       title={`Fit with the ${teamInfo?.name ?? team}`}
-      description="Each prospect is dropped into the roster as a rookie and every lineup is re-scored. The board score blends his standalone grade with that fit."
     >
       <PersonPicker label="Prospects to compare" options={options} value={ids} onChange={setChosen} max={12} placeholder="Add a prospect…" hint="Up to 12 prospects from the board above." />
       <div className={s.saveRow} style={{ maxWidth: 640 }}>

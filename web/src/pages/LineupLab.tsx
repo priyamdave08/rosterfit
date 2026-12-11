@@ -79,7 +79,6 @@ export function LineupLab() {
       <PageHeader title={`Lineup Lab, ${teamInfo?.name ?? team}`} />
       <LeadSection
         title="Best five-man units"
-        description={`${lineups.data ? lineups.data.count.toLocaleString() : "Every"} realistic units from the ${teamInfo?.name ?? team} top 11, ranked by projected net per 100 possessions. Off and Def are vs league average.`}
       >
         {lineups.isLoading ? (
           <Skeleton height={520} label="Scoring every five-man combination" />
@@ -177,7 +176,6 @@ function Builder({ bestIds }: { bestIds?: string[] }) {
   return (
     <Section
       title="Lineup builder"
-      description="Put any five players on the floor and compare them with this roster's best unit. Mix in players from other teams, free agents or draft prospects to test hypotheticals."
     >
       <div className={s.controls}>
         <Segmented<Pool>

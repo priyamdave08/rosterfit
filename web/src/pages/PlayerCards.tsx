@@ -231,12 +231,12 @@ function Card({ id, labels }: { id: string; labels?: Record<string, [number, num
         <Radar title="League percentiles (500+ min)" items={c.percentiles.map((p) => ({ label: p.label, pct: p.pct }))} />
       </div>
       {c.contract && (
-        <Section title="Contract" description="Salary by season against what his projected production is worth at today's market price.">
+        <Section title="Contract">
           <ContractPanel c={c.contract} />
         </Section>
       )}
       {seasons.length > 0 && (
-        <Section title="Season by season" description="Traded seasons show his combined line across teams. Source: Basketball-Reference.">
+        <Section title="Season by season">
           <Segmented<View> label="Stats" options={VIEWS} value={view} onChange={setView} />
           <DataTable caption={`Season by season, ${VIEWS.find((v) => v.value === view)!.label.toLowerCase()}`} rowKey={(x) => String(x.season)} rows={seasons} columns={COLUMNS[view]} />
         </Section>

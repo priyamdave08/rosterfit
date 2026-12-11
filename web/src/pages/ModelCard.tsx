@@ -38,7 +38,7 @@ export function ModelCardPage() {
   return (
     <>
       <PageHeader title="Model Card" />
-      <LeadSection title="Lineup efficiency model" description="How the two models are trained, and how well they predict on seasons and draft classes they never saw.">
+      <LeadSection title="Lineup efficiency model">
         <div className={s.prose}>
           <p>
             Predicts a lineup's offensive and defensive rating (per 100 possessions, vs league average) from the five players' <strong>prior-season</strong> profiles. Trained on every
@@ -86,7 +86,7 @@ export function ModelCardPage() {
           </p>
         </div>
       </Section>
-      <Section title="College to NBA translation" description="Out-of-sample correlation between each projected stat and the player's actual early-career NBA number.">
+      <Section title="College to NBA translation">
         <DataTable
           caption="Translation accuracy by stat"
           rowKey={(r) => r.stat}
@@ -174,7 +174,7 @@ function ValueModel({ vm }: { vm: NonNullable<ModelCard["value_model"]> }) {
   const bt = vm.backtest;
   const curve = vm.aging_curve.filter((r) => r.age <= 37);
   return (
-    <Section title="Contract value model" description="Prices every contract against projected production, for the Signings and Trades page and player cards.">
+    <Section title="Contract value model">
       <div className={s.prose}>
         <p>
           <strong>Production.</strong> Wins above replacement = 2.7 x (BPM + 2) x minutes / 3,936, Basketball-Reference&apos;s VORP conversion. BPM is projected from the last three

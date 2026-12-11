@@ -48,7 +48,7 @@ export function Moves() {
   return (
     <>
       <PageHeader title={`Signings and Trades, ${teamInfo?.name ?? team}`} />
-      <LeadSection title="Evaluate a move" description="Add or remove players and re-score every lineup with the same model the Draft Room uses. Fit is measured against this roster.">
+      <LeadSection title="Evaluate a move">
       <div className={s.controls}>
         <Segmented<Mode>
           label="Move type"
@@ -140,11 +140,6 @@ export function Moves() {
         {r.money && (
           <Section
             title={r.money.kind === "trade" ? "Cap and contracts" : "Cost and cap room"}
-            description={
-              r.money.kind === "trade"
-                ? "Whether every team in the deal can make it under the 2026-27 cap rules, and the contract value changing hands."
-                : "What each free agent is worth for one season, and which exception could pay him."
-            }
           >
             {r.money.kind === "trade" ? <TradeMoneyView m={r.money} teamName={teamInfo?.name ?? team} /> : <SigningMoneyView m={r.money} />}
           </Section>

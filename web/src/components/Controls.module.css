@@ -107,12 +107,6 @@
   border-top: 1px solid var(--rule);
   padding-top: var(--s-4);
 }
-.sectionDesc {
-  margin-top: var(--s-1);
-  color: var(--ink-2);
-  font-size: var(--fs-sm);
-  max-width: 75ch;
-}
 .pageHead {
   display: grid;
   gap: var(--s-2);

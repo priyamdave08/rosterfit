@@ -90,20 +90,16 @@ export function Checks<T extends string>({ label, options, value, onChange }: { 
 
 interface SectionProps {
   title: string;
-  description?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
   id?: string;
 }
 
-function SectionFrame({ title, description, actions, children, id, className }: SectionProps & { className: string }) {
+function SectionFrame({ title, actions, children, id, className }: SectionProps & { className: string }) {
   return (
     <section className={className} id={id}>
       <div className={s.sectionHead}>
-        <div>
-          <h2>{title}</h2>
-          {description && <p className={s.sectionDesc}>{description}</p>}
-        </div>
+        <h2>{title}</h2>
         {actions}
       </div>
       {children}
