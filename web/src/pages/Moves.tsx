@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { get, post } from "../lib/api";
-import { signed } from "../lib/format";
+import { money, signed } from "../lib/format";
 import { scrollToElement } from "../lib/motion";
 import { useTeam } from "../lib/team";
 import type { MovePool, MoveResult } from "../lib/types";
@@ -13,9 +13,13 @@ import { PersonPicker } from "../components/PersonPicker";
 import { StatLine } from "../components/StatLine";
 import { ErrorState, Note, Skeleton } from "../components/States";
 import { Headshot } from "../components/Headshot";
+import { SigningMoneyView, TeamSheetLine, TradeMoneyView } from "../components/Money";
 import s from "./Page.module.css";
 
 type Mode = "signing" | "trade";
+
+// Trade targets and outgoing players carry this season's cap figure so salaries can be matched while picking.
+const pay = (x?: number | null) => (x == null ? "" : x > 0 ? `, ${money(x)}` : ", two-way");
 
 export function Moves() {
   const { team, teamInfo, meta } = useTeam();
@@ -28,14 +32,17 @@ export function Moves() {
   const resultRef = useRef<HTMLDivElement>(null);
   // The result renders below the controls; bring it into view so the click visibly lands.
   const move = useMutation({
-    mutationFn: () => post<MoveResult>("/ui/move", { team, incoming: inc, outgoing: out }),
+    mutationFn: () => post<MoveResult>("/ui/move", { team, incoming: inc, outgoing: out, mode }),
     onSuccess: () => requestAnimationFrame(() => resultRef.current && scrollToElement(resultRef.current)),
   });
   const [ranKey, setRanKey] = useState("");
   const key = `${team}|${mode}|${inc.join(",")}|${out.join(",")}`;
 
-  const incOpts = useMemo(() => (pool.data?.players ?? []).map((p) => ({ id: p.id, label: p.label, person: p })), [pool.data]);
-  const outOpts = useMemo(() => (pool.data?.roster ?? []).map((p) => ({ id: p.id, label: p.name, person: p })), [pool.data]);
+  const incOpts = useMemo(
+    () => (pool.data?.players ?? []).map((p) => ({ id: p.id, label: `${p.label}${mode === "trade" ? pay(p.salary) : ""}`, person: p })),
+    [pool.data, mode],
+  );
+  const outOpts = useMemo(() => (pool.data?.roster ?? []).map((p) => ({ id: p.id, label: `${p.name}${pay(p.salary)}`, person: p })), [pool.data]);
   const r = move.data;
 
   return (
@@ -62,6 +69,7 @@ export function Moves() {
         <Skeleton height={120} label="Loading available players" />
       ) : (
         <div style={{ display: "grid", gap: "var(--s-4)", marginTop: "var(--s-4)" }}>
+          {pool.data.books && <TeamSheetLine sheet={pool.data.books} />}
           {mode === "signing" && <p className={s.hint}>{pool.data.count} unsigned players with 300+ recent NBA minutes are available.</p>}
           <div className={mode === "trade" ? s.pair : undefined} style={{ marginTop: 0 }}>
             <PersonPicker
@@ -129,6 +137,18 @@ export function Moves() {
           </div>
           <LineupPanel detail={r.best_after} title="New best lineup" />
         </Section>
+        {r.money && (
+          <Section
+            title={r.money.kind === "trade" ? "Cap and contracts" : "Cost and cap room"}
+            description={
+              r.money.kind === "trade"
+                ? "Whether every team in the deal can make it under the 2026-27 cap rules, and the contract value changing hands."
+                : "What each free agent is worth for one season, and which exception could pay him."
+            }
+          >
+            {r.money.kind === "trade" ? <TradeMoneyView m={r.money} teamName={teamInfo?.name ?? team} /> : <SigningMoneyView m={r.money} />}
+          </Section>
+        )}
         </div>
       )}
     </>

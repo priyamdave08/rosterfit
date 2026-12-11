@@ -23,3 +23,14 @@ export const initials = (name: string): string =>
     .toUpperCase();
 
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** Dollars to "$41.2M"; signed shows "+$3.1M" / "-$3.1M" for surpluses and changes. */
+export const money = (x: number | null | undefined, opts: { signed?: boolean; dp?: number } = {}): string => {
+  if (x == null || Number.isNaN(x)) return "n/a";
+  const m = Math.abs(x) / 1e6;
+  const sign = x < 0 ? "-" : opts.signed ? "+" : "";
+  return `${sign}$${m.toFixed(opts.dp ?? 1)}M`;
+};
+
+/** 2027 to "2026-27" (seasons are labelled by the year they end). */
+export const seasonLabel = (year: number): string => `${year - 1}-${String(year).slice(2)}`;

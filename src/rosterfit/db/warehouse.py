@@ -25,6 +25,10 @@ RAW_TABLES = {
 # Built after the warehouse by a separate step; an empty table until that has run.
 OPTIONAL_TABLES = {
     "raw_headshots": ("headshots.parquet", "player_id VARCHAR, headshot VARCHAR"),
+    "raw_contracts": ("contracts.parquet",
+                      "team_abbr VARCHAR, player VARCHAR, player_id VARCHAR, first_season BIGINT, note VARCHAR, "
+                      + ", ".join(f"salary_y{i} DOUBLE, option_y{i} VARCHAR" for i in range(1, 7))
+                      + ", guaranteed DOUBLE, kind VARCHAR, trade_eligible TIMESTAMP"),
 }
 
 

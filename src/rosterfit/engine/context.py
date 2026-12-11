@@ -19,6 +19,8 @@ from rapidfuzz import fuzz, process
 
 from rosterfit import config
 from rosterfit.db.warehouse import query
+from rosterfit.engine import books as team_books
+from rosterfit.engine.books import Books
 from rosterfit.features import archetypes, college
 from rosterfit.features.players import PROFILE_COLS, current_profiles
 from rosterfit.models.lineup_model import LineupModel, replacement_profile
@@ -76,6 +78,7 @@ class Context:
     prospects: pd.DataFrame        # graded college prospects, indexed by torvik_id
     replacement: pd.Series
     archetype_model: tuple | None = None
+    books: Books | None = None     # contracts, payrolls and contract value (None before contracts are loaded)
 
     # ------------------------------------------------------------------ lookups
     def team_roster(self, team: str) -> pd.DataFrame:
@@ -84,8 +87,10 @@ class Context:
         return df.sort_values("minutes_proxy", ascending=False)
 
     def free_agents(self, min_minutes: float = 300) -> pd.DataFrame:
-        """NBA players with recent minutes who are not on any current roster."""
+        """NBA players with recent minutes who are not on any current roster or contract."""
         rostered = set(self.rosters["player_id"].dropna())
+        if self.books is not None:
+            rostered |= set(self.books.contracts.index)
         fa = self.players[~self.players.index.isin(rostered) & (self.players["mp"] >= min_minutes)
                           & (self.players["source"] == "nba")]
         return fa.sort_values("bpm", ascending=False)
@@ -244,7 +249,7 @@ def build_context() -> Context:
 
     log.info("context: %d players, %d rostered, %d prospects", len(players), rosters["player_id"].notna().sum(),
              len(prospects))
-    return Context(lm, pm, players, rosters, teams, prospects, repl, arche)
+    return Context(lm, pm, players, rosters, teams, prospects, repl, arche, team_books.build(players))
 
 
 SNAPSHOT = config.MODEL_DIR / "context_snapshot.joblib"

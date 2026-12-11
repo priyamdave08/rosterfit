@@ -3,6 +3,7 @@ import { get } from "../lib/api";
 import { ORDINAL } from "../lib/color";
 import { useTeam } from "../lib/team";
 import type { ModelCard } from "../lib/types";
+import { money } from "../lib/format";
 import { Legend, LineChart } from "../components/Charts";
 import { LeadSection, PageHeader, Section } from "../components/Controls";
 import { DataTable } from "../components/DataTable";
@@ -108,6 +109,7 @@ export function ModelCardPage() {
           ]}
         />
       </Section>
+      {card.data.value_model && <ValueModel vm={card.data.value_model} />}
       <details className={s.details}>
         <summary>All metrics (raw)</summary>
         <pre className={`${s.raw} scroll-area`} data-lenis-prevent tabIndex={0} aria-label="All metrics as raw JSON">
@@ -164,5 +166,60 @@ function RealLineupCheck({ lm }: { lm: Record<string, unknown> }) {
         ]}
       />
     </div>
+  );
+}
+
+/** Contract value: how a player's production is priced and how well the projection holds up. */
+function ValueModel({ vm }: { vm: NonNullable<ModelCard["value_model"]> }) {
+  const bt = vm.backtest;
+  const curve = vm.aging_curve.filter((r) => r.age <= 37);
+  return (
+    <Section title="Contract value model" description="Prices every contract against projected production, for the Signings and Trades page and player cards.">
+      <div className={s.prose}>
+        <p>
+          <strong>Production.</strong> Wins above replacement = 2.7 x (BPM + 2) x minutes / 3,936, Basketball-Reference&apos;s VORP conversion. BPM is projected from the last three
+          full seasons and this one, weighted toward recent minutes and pulled toward league average when the sample is small, then aged along the curve below.
+        </p>
+        <p>
+          <strong>Price.</strong> League payroll above the minimum salary divided by the wins it buys gives what teams pay per win today: about {money(vm.per_win)} across{" "}
+          {vm.contracts} contracts. Surplus is value minus salary for each remaining season, with options used by whoever holds them.
+        </p>
+        <p>
+          <strong>Limits.</strong> Box plus/minus misses much of defense and the value of high-usage scoring, and missed games come only through expected minutes, so treat
+          single-player numbers as a starting point, not a verdict.
+        </p>
+      </div>
+      {bt && (
+        <StatLine
+          stats={[
+            { label: "Projection error", value: bt.mae_projection, decimals: 2, help: `Mean absolute error in BPM, minutes-weighted, ${bt.seasons}, ${bt.n.toLocaleString()} player-seasons` },
+            { label: "Last season only", value: bt.mae_last_season, decimals: 2, help: "Same test, predicting each player's BPM to equal last season's" },
+            { label: "Error reduction", value: (1 - bt.mae_projection / bt.mae_last_season) * 100, decimals: 0, suffix: "%" },
+            { label: "Price of a win", value: money(vm.per_win) },
+          ]}
+        />
+      )}
+      <div className={s.pair} style={{ marginTop: 0 }}>
+        <LineChart
+          title="Aging curve: expected BPM change in the next season"
+          yLabel="BPM change"
+          xLabels={curve.map((r) => String(r.age))}
+          series={[{ name: "BPM change", color: "var(--slate)", values: curve.map((r) => r.delta) }]}
+        />
+        {bt && (
+          <DataTable
+            caption="Backtest by season (out of sample)"
+            rowKey={(r) => String(r.season)}
+            rows={bt.by_season}
+            columns={[
+              { key: "s", header: "Season", align: "left", render: (r) => `${r.season - 1}-${String(r.season).slice(2)}` },
+              { key: "n", header: "Players", render: (r) => r.n },
+              { key: "l", header: "Last season only", render: (r) => r.last_season.toFixed(2) },
+              { key: "p", header: "Projection", render: (r) => r.projection.toFixed(2) },
+            ]}
+          />
+        )}
+      </div>
+    </Section>
   );
 }

@@ -12,6 +12,7 @@ import { StatLine } from "../components/StatLine";
 import { Empty, ErrorState, Skeleton } from "../components/States";
 import { Twill } from "../components/Twill";
 import { Headshot } from "../components/Headshot";
+import { ContractPanel } from "../components/Money";
 import s from "./Page.module.css";
 
 const season = (y: number) => `${y - 1}-${String(y).slice(-2)}`;
@@ -229,6 +230,11 @@ function Card({ id, labels }: { id: string; labels?: Record<string, [number, num
         </div>
         <Radar title="League percentiles (500+ min)" items={c.percentiles.map((p) => ({ label: p.label, pct: p.pct }))} />
       </div>
+      {c.contract && (
+        <Section title="Contract" description="Salary by season against what his projected production is worth at today's market price.">
+          <ContractPanel c={c.contract} />
+        </Section>
+      )}
       {seasons.length > 0 && (
         <Section title="Season by season" description="Traded seasons show his combined line across teams. Source: Basketball-Reference.">
           <Segmented<View> label="Stats" options={VIEWS} value={view} onChange={setView} />

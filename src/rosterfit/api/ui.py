@@ -7,6 +7,7 @@ makes it JSON-safe.
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Literal
 
 import pandas as pd
@@ -17,6 +18,8 @@ from scipy import stats
 from rosterfit import config
 from rosterfit.cloud import scouting
 from rosterfit.db.warehouse import query
+from rosterfit.engine import books as team_books
+from rosterfit.engine import cap, value
 from rosterfit.engine.context import Context, get_context, rank_search
 from rosterfit.engine.fit import best_lineups, compare_candidates, evaluate_move
 from rosterfit.engine.optimizer import realistic
@@ -334,14 +337,58 @@ def move_pool(team: str, mode: Literal["signing", "trade"] = "signing") -> dict:
                              & (c.players["current_team"] != t)]
         ids = list(rostered.sort_values("minutes_proxy", ascending=False).index)
     jerseys = _jerseys(c)
-    return _clean({"mode": mode, "count": len(ids), "players": [person(c, p, jerseys) for p in ids],
-                   "roster": [person(c, p, jerseys) for p in c.team_roster(t).index]})
+    bk = c.books
+
+    def with_pay(pid: str) -> dict:
+        out = person(c, pid, jerseys)
+        if bk is not None:
+            out["salary"] = bk.salary(pid) if pid in bk.contracts.index else None
+        return out
+    return _clean({"mode": mode, "count": len(ids), "players": [with_pay(p) for p in ids],
+                   "roster": [with_pay(p) for p in c.team_roster(t).index], "books": team_sheet(c, t)})
+
+
+def team_sheet(c: Context, team: str) -> dict | None:
+    """Payroll against the cap levels, for the move page header."""
+    bk = c.books
+    if bk is None:
+        return None
+    pay = bk.payroll(team)
+    return {"payroll": pay, "dead": float(bk.teams.at[team, "dead"]) if team in bk.teams.index else 0.0,
+            "roster": bk.roster_count(team), "tier": cap.tier(pay), "tax": cap.tax_bill(pay),
+            "room": {label: lvl - pay for label, lvl in cap.LEVELS}, **team_books.market(bk)}
 
 
 class MoveBody(BaseModel):
     team: str
     incoming: list[str] = Field(..., min_length=1, max_length=3)
     outgoing: list[str] = Field(default_factory=list, max_length=4)
+    mode: Literal["signing", "trade"] | None = None
+
+
+def _named(c: Context, rows: list[dict], jerseys: dict[str, str]) -> list[dict]:
+    return [{**person(c, r["id"], jerseys), **r} for r in rows]
+
+
+def move_money(c: Context, team: str, body: MoveBody, jerseys: dict[str, str]) -> dict | None:
+    """Salaries, cap legality and contract value for a move (None before contracts are loaded)."""
+    bk = c.books
+    if bk is None:
+        return None
+    today = date.today()
+    signed = [p for p in body.incoming if p in bk.contracts.index]
+    mode = body.mode or ("trade" if body.outgoing or signed else "signing")
+    if mode == "signing":
+        rep = team_books.signing_report(bk, team, body.incoming, today)
+        rep["players"] = _named(c, rep["players"], jerseys)
+    else:
+        rep = team_books.trade_report(bk, team, body.incoming, body.outgoing, today)
+        rep["incoming"] = _named(c, rep["incoming"], jerseys)
+        rep["outgoing"] = _named(c, rep["outgoing"], jerseys)
+        names = c.teams.set_index("team_abbr")["team_name"].to_dict()
+        for side in rep["sides"]:
+            side["team_name"] = names.get(side["team"], side["team"])
+    return {**rep, **team_books.market(bk)}
 
 
 @router.post("/move")
@@ -362,6 +409,7 @@ def move(body: MoveBody) -> dict:
         "before": _lineup_rows(c, res.lineups_before.head(5)),
         "after": _lineup_rows(c, res.lineups_after.head(5)),
         "best_after": lineup_detail(c, list(res.lineups_after.iloc[0]["player_ids"]), highlight=res.incoming[0]),
+        "money": move_money(c, t, body, jerseys),
     })
 
 
@@ -425,6 +473,17 @@ def _bio(r: pd.Series) -> dict:
             "experience": num("experience")}
 
 
+def player_contract(c: Context, pid: str) -> dict | None:
+    """His contract, year by year, against projected value; for free agents, a fair one-season price."""
+    bk = c.books
+    if bk is None:
+        return None
+    row = team_books.money_rows(bk, [pid], date.today())[0]
+    if row["contract"] != "active":
+        row["fair_salary"] = value.fair_salary(row["wins_now"], bk.per_win, bk.minimum)
+    return {**row, **team_books.market(bk)}
+
+
 @router.get("/players/{pid}")
 def player_card(pid: str) -> dict:
     c = ctx()
@@ -443,6 +502,6 @@ def player_card(pid: str) -> dict:
         zones[str(sea)] = {k: {"freq": z.freq, "fg": z.fg, "lg_fg": z.lg_fg} for k, z in zc.items()}
     return _clean({**person(c, pid), "archetype": r.get("archetype"), "bpm": r["bpm"], "ts_pct": r["ts_pct"],
                    "usg_pct": r["usg_pct"],
-                   "source": r["source"], "bio": _bio(r),
+                   "source": r["source"], "bio": _bio(r), "contract": player_contract(c, pid),
                    "percentiles": [{"stat": s, "label": RADAR_LABELS[s], "pct": v} for s, v in zip(RADAR, pct, strict=False)],
                    "seasons": seasons[SEASON_COLS] if len(seasons) else [], "zones": zones})

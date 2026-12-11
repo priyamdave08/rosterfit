@@ -184,8 +184,12 @@ def draft_board(req: BoardRequest) -> list[dict]:
 @app.get("/model-card")
 def model_card() -> dict:
     c = ctx()
+    bk = c.books
+    value_model = None if bk is None else {
+        "per_win": bk.per_win, "minimum": bk.minimum, "contracts": int((bk.contracts["kind"] == "active").sum()),
+        "backtest": bk.backtest, "aging_curve": [{"age": int(a), "delta": d} for a, d in bk.curve.items()]}
     return clean({"lineup_model": c.lineup_model.metrics, "prospect_model": c.prospect_model.metrics,
-                  "trajectory_groups": c.prospect_model.groups})
+                  "trajectory_groups": c.prospect_model.groups, "value_model": value_model})
 
 
 from rosterfit.api.ui import router as ui_router  # noqa: E402

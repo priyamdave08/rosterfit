@@ -11,7 +11,7 @@ import logging
 import pandas as pd
 
 from rosterfit import config
-from rosterfit.ingest import bref, espn, torvik
+from rosterfit.ingest import bref, contracts, espn, torvik
 
 log = logging.getLogger("rosterfit.ingest")
 
@@ -63,6 +63,7 @@ def run(refresh_current: bool = False) -> None:
 
     espn.teams().to_parquet(out / "teams.parquet", index=False)
     espn.rosters().to_parquet(out / "rosters.parquet", index=False)
+    contracts.build(refresh=True)  # salaries change with every transaction; always re-read
     log.info("ingest complete -> %s", out)
 
 

@@ -73,8 +73,14 @@ ESPN live rosters ────┘   (cached)   marts    ├─ college → NBA t
 * **Basketball-Reference**: advanced, per-100-possession and shooting-zone tables for every player since 2010-11, team ratings, and every draft class with career outcomes. Pages are cached and requests are spaced to respect the site's rate limit.
 * **Bart Torvik**: every Division I player-season since 2010 (BPM, usage, shooting by zone, recruiting rank, birth date, draft pick).
 * **ESPN**: current rosters for all 30 teams, refreshed on each run, and headshot links for every player the site shows. Rostered players come with one; free agents are found through ESPN's player search by exact name, and college prospects are matched on ESPN's Division I rosters within their own school, so a namesake elsewhere never lends his photo. Only the links are stored. Players with no ESPN photo show their jersey number or initials.
+* **Basketball-Reference team salary pages**: every contract for all 30 teams, with player and team options, two-way deals, dead money from waived players, and the signing notes that decide when a newly signed free agent can be traded. Re-read on every run, since salaries change with each transaction.
 
 Everything lands in DuckDB. SQL in [`src/rosterfit/db/sql`](src/rosterfit/db/sql) builds staging views and analysis marts, including the join that links each draftee to his final college season (by draft year and pick, with a Jaro-Winkler name check; average name similarity 0.997).
+
+### Contracts and the cap
+Every trade and signing on the Signings and Trades page is checked against the 2023 CBA with the league's official 2026-27 figures (cap $164.961M, tax $200.428M, aprons $209.015M and $221.686M): tiered salary matching indexed to the cap, 100% matching above the first apron, no salary aggregation above the second, the 15-man roster limit, and the December 15 trade restriction on this summer's free-agent signings. Both teams in a two-team deal are checked. Signings show the exception that could pay the player (cap room, either mid-level, or the minimum).
+
+Each contract is priced against projected production. BPM is projected from the last three full seasons and this one, weighted toward recent minutes and regressed to average, then aged along a curve estimated from this data. Backtested on 2020-21 through 2025-26, it cuts the error of "next season = last season" by 15% (1.52 to 1.29 BPM, minutes-weighted). Wins above replacement times what teams pay per win today (about $5.6M, from league payroll above the minimum) gives each season's value; surplus is value minus salary, with player options assumed declined when he is a bargain and team options declined when he is overpaid.
 
 ### Player profiles
 Each NBA player is a 23-stat vector (BPM splits, TS%, usage, assist/turnover/rebound/steal/block rates, 3PA volume and accuracy, rim and mid-range frequency, corner-3 share, ratings, position). Rates are shrunk toward positional means by minutes played, and 3P% is shrunk with an empirical-Bayes beta-binomial prior fit by maximum likelihood (scipy). A rookie who starts 6-for-9 from three does not get graded as a 66% shooter.
@@ -180,7 +186,7 @@ src/rosterfit/
   db/         DuckDB warehouse + SQL staging and marts
   features/   shrinkage, player profiles, lineup features, archetypes, college features
   models/     lineup model, prospect models, MLflow registry
-  engine/     context assembly, lineup optimiser, roster-move fit
+  engine/     context assembly, lineup optimiser, roster-move fit, cap rules (cap.py), contract value (value.py, books.py)
   viz/        half-court, shot charts, spacing maps, design tokens (palette.py)
   cloud/      S3/Athena lake, Bedrock scouting memos
   api/        FastAPI (main.py, plus ui.py: the endpoints the React front end reads)

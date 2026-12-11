@@ -243,12 +243,123 @@ export interface DraftFit {
   best_with_top: LineupDetail | null;
 }
 
+/** A person in a move picker, with this season's cap figure when he holds a contract. */
+export type PoolPerson = Person & { salary?: number | null };
+
 export interface MovePool {
   mode: "signing" | "trade";
   count: number;
-  players: Person[];
-  roster: Person[];
+  players: PoolPerson[];
+  roster: PoolPerson[];
+  books: TeamSheet | null;
 }
+
+// ---------------------------------------------------------------- money (contracts and the cap)
+export interface CapLevel {
+  label: string;
+  value: number;
+}
+
+/** League figures sent with every money number. */
+export interface Market {
+  /** Dollars teams pay today per projected win above replacement. */
+  per_win: number;
+  minimum: number;
+  cap_growth: number;
+  levels: CapLevel[];
+}
+
+export interface TeamSheet extends Market {
+  payroll: number;
+  dead: number;
+  roster: number;
+  tier: string;
+  tax: number;
+  /** Distance to each level: positive = below it. */
+  room: Record<string, number>;
+}
+
+export interface CapCheck {
+  rule: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface TradeSide {
+  team: string;
+  team_name: string;
+  payroll_before: number;
+  payroll_after: number;
+  tier_before: string;
+  tier_after: string;
+  tax_before: number;
+  tax_after: number;
+  outgoing: number;
+  incoming: number;
+  roster_after: number;
+  legal: boolean;
+  checks: CapCheck[];
+}
+
+export interface ContractSeason {
+  season: number;
+  salary: number;
+  option: "player" | "team" | null;
+  wins: number;
+  value: number;
+  surplus: number;
+}
+
+export interface MoneyRow {
+  id: string;
+  contract: "active" | "two_way" | "none";
+  salary: number;
+  wins_now: number;
+  years: number | null;
+  value_now: number | null;
+  salary_left: number | null;
+  value_left: number | null;
+  /** Value minus salary over the rest of the contract, options used by whoever holds them. */
+  surplus: number | null;
+  restricted_until: string | null;
+  seasons: ContractSeason[];
+}
+
+export interface TradeMoney extends Market {
+  kind: "trade";
+  sides: TradeSide[];
+  legal: boolean;
+  incoming: (Person & MoneyRow)[];
+  outgoing: (Person & MoneyRow)[];
+  surplus_in: number;
+  surplus_out: number;
+  surplus_change: number;
+  wins_change: number;
+  notes: string[];
+}
+
+export interface SigningPath {
+  path: string;
+  limit: number | null;
+  fits: boolean;
+  detail: string;
+}
+
+export interface SigningMoney extends Market {
+  kind: "signing";
+  payroll_before: number;
+  payroll_after: number;
+  tier_before: string;
+  tier_after: string;
+  tax_before: number;
+  tax_after: number;
+  roster_before: number;
+  roster_after: number;
+  players: (Person & { wins_now: number; fair_salary: number; paths: SigningPath[] })[];
+  notes: string[];
+}
+
+export type PlayerContract = MoneyRow & Market & { fair_salary?: number };
 
 export interface MoveResult {
   team: string;
@@ -260,6 +371,7 @@ export interface MoveResult {
   before: LineupRow[];
   after: LineupRow[];
   best_after: LineupDetail;
+  money: TradeMoney | SigningMoney | null;
 }
 
 /** One NBA season (the multi-team total when he was traded). Percentages of attempts are 0 to 1;
@@ -332,6 +444,7 @@ export interface PlayerCard extends Person {
   usg_pct: number;
   source: string;
   bio: Bio;
+  contract: PlayerContract | null;
   percentiles: { stat: string; label: string; pct: number }[];
   seasons: Season[];
   zones: Record<string, Record<string, Zone>>;
@@ -345,8 +458,23 @@ export interface TrajectoryGroup {
   mean_vorp_path: number[];
 }
 
+export interface ValueBacktest {
+  seasons: string;
+  n: number;
+  mae_last_season: number;
+  mae_projection: number;
+  by_season: { season: number; n: number; last_season: number; projection: number }[];
+}
+
 export interface ModelCard {
   lineup_model: Record<string, number>;
   prospect_model: Record<string, number | string[]>;
   trajectory_groups: TrajectoryGroup[];
+  value_model: {
+    per_win: number;
+    minimum: number;
+    contracts: number;
+    backtest: ValueBacktest | null;
+    aging_curve: { age: number; delta: number }[];
+  } | null;
 }
