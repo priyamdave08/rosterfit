@@ -51,4 +51,4 @@ def test_hosted_copy_points_to_the_react_app(monkeypatch):
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception
     assert at.title[0].value == "RosterFit has moved"
-    assert "rosterfit.vercel.app" in at.markdown[0].value
+    assert "rosterfit.dev" in at.markdown[0].value

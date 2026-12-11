@@ -17,14 +17,14 @@ import streamlit as st
 from rosterfit.app import ui
 from rosterfit.viz import palette  # noqa: F401  (registers the Plotly template)
 
-NEW_HOME = os.environ.get("ROSTERFIT_NEW_HOME", "https://rosterfit.vercel.app")
+NEW_HOME = os.environ.get("ROSTERFIT_NEW_HOME", "https://rosterfit.dev")
 HOSTED = Path(__file__).resolve().as_posix().startswith("/mount/src/") or os.environ.get("ROSTERFIT_SHOW_MOVED") == "1"
 
 if HOSTED:
     st.set_page_config(page_title="RosterFit has moved", layout="centered")
     st.title("RosterFit has moved")
     st.write(
-        "RosterFit now lives at **rosterfit.vercel.app**: the same engine and the same numbers, "
+        "RosterFit now lives at **rosterfit.dev**: the same engine and the same numbers, "
         "in a redesigned interface."
     )
     st.link_button("Open RosterFit", NEW_HOME, type="primary")
